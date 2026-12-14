@@ -240,3 +240,47 @@ func TestDualStackAttentionAndCountryName(t *testing.T) {
 		t.Fatalf("unexpected second attention item: %+v", r.Attention[1])
 	}
 }
+
+func TestSanitizeProxyAndMask(t *testing.T) {
+	cases := map[string]string{
+		"http://demo:fakepass@localhost:8888":       "http://localhost:8888",
+		"socks5://user:p@ss@127.0.0.1:1080/foo?a=1": "socks5://127.0.0.1:1080",
+		"127.0.0.1:8080":                            "http://127.0.0.1:8080",
+		"":                                          "",
+	}
+	for in, want := range cases {
+		got := SanitizeProxy(in)
+		if got != want {
+			t.Errorf("SanitizeProxy(%q) = %q, want %q", in, got, want)
+		}
+		if strings.Contains(got, "fakepass") || strings.Contains(got, "demo") {
+			t.Errorf("SanitizeProxy(%q) leaked credentials: %q", in, got)
+		}
+	}
+	r := &Result{IPv4: "203.0.113.7", ProxyUsed: "http://demo:fakepass@localhost:8888"}
+	Mask(r)
+	if r.ProxyUsed != "http://localhost:8888" {
+		t.Fatalf("Mask did not sanitize ProxyUsed: %q", r.ProxyUsed)
+	}
+}
+
+func TestCoverageClassification(t *testing.T) {
+	// All failed -> insufficient
+	r0 := &Result{
+		Geo:      []Geo{{Source: "ipinfo.io", Error: "timeout"}},
+		Services: []Service{{Name: "Google", Status: "error", Detail: "timeout"}},
+	}
+	ans, tot, pct, conf := Coverage(r0)
+	if ans != 0 || tot != 2 || pct != 0 || conf != "insufficient" {
+		t.Fatalf("expected insufficient 0/2, got %d/%d %.1f %s", ans, tot, pct, conf)
+	}
+	// Partial (50%)
+	r50 := &Result{
+		Geo:      []Geo{{Source: "ipinfo.io", Country: "DE"}, {Source: "ipwho.is", Error: "timeout"}},
+		Services: []Service{{Name: "Google", Status: "ok", Region: "DE"}, {Name: "YouTube", Status: "error"}},
+	}
+	ans, tot, pct, conf = Coverage(r50)
+	if ans != 2 || tot != 4 || pct != 50 || conf != "partial" {
+		t.Fatalf("expected partial 2/4, got %d/%d %.1f %s", ans, tot, pct, conf)
+	}
+}

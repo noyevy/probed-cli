@@ -57,34 +57,43 @@ func Suite(ctx context.Context, o SuiteOptions) *Result {
 		}
 		return Run(ctx, t, up, x)
 	}
-	for i, t := range dl {
+	bloatMeasured := false
+	dlBloatSet := false
+	for _, t := range dl {
 		if ctx.Err() != nil {
 			break
 		}
 		s := runOne(t, false)
 		res.Speeds = append(res.Speeds, s)
-		if s.Mbps > res.BestDL {
+		if s.Error == "" && s.Mbps > res.BestDL {
 			res.BestDL = s.Mbps
 		}
-		if i == 0 && s.Error == "" {
+		if !dlBloatSet && s.Error == "" && s.LoadedRTT > 0 && s.IdleRTT > 0 {
 			res.BloatMs = s.BloatMs
+			bloatMeasured = true
+			dlBloatSet = true
 		}
 	}
-	for i, t := range ul {
+	ulBloatSet := false
+	for _, t := range ul {
 		if ctx.Err() != nil {
 			break
 		}
 		s := runOne(t, true)
 		res.Speeds = append(res.Speeds, s)
-		if s.Mbps > res.BestUL {
+		if s.Error == "" && s.Mbps > res.BestUL {
 			res.BestUL = s.Mbps
 		}
-		if i == 0 && s.Error == "" && s.BloatMs > res.BloatMs {
-			res.BloatMs = s.BloatMs
+		if !ulBloatSet && s.Error == "" && s.LoadedRTT > 0 && s.IdleRTT > 0 {
+			if !bloatMeasured || s.BloatMs > res.BloatMs {
+				res.BloatMs = s.BloatMs
+			}
+			bloatMeasured = true
+			ulBloatSet = true
 		}
 	}
-	res.BloatMs = stats.Round(res.BloatMs, 1)
-	if len(res.Speeds) > 0 {
+	if bloatMeasured {
+		res.BloatMs = stats.Round(res.BloatMs, 1)
 		res.BloatGrade = BloatGrade(res.BloatMs)
 	}
 	return res

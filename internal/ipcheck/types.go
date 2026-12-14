@@ -134,5 +134,9 @@ type Result struct {
 	DTIH              *DTIH           `json:"dtih,omitempty"`
 	DPI               *DPI            `json:"dpi,omitempty"`
 	Score             int             `json:"score"`
+	ChecksAnswered    int             `json:"checks_answered,omitempty"`
+	ChecksTotal       int             `json:"checks_total,omitempty"`
+	CoveragePct       float64         `json:"coverage_pct,omitempty"`
+	Confidence        string          `json:"confidence,omitempty"` // high, partial, insufficient
 	Notes             []string        `json:"notes,omitempty"`
 }

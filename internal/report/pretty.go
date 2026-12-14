@@ -573,11 +573,15 @@ func (r *Report) netBox(w int) string {
 	iw := w - 4
 	b := GradeNet(n)
 	fd, fu := logFrac(n.BestDL, 20, 2000), logFrac(n.BestUL, 20, 2000)
-	fb := 1 - linFrac(n.BloatMs, 0, 150)
+	bloatMetric := metric{"Bufferbloat", 0, "n/a", 1, "not measured"}
+	if n.BloatGrade != "" {
+		fb := 1 - linFrac(n.BloatMs, 0, 150)
+		bloatMetric = metric{"Bufferbloat", fb, fmt.Sprintf("+%.0f ms", n.BloatMs), ui.LevelOfGrade(n.BloatGrade), "grade " + n.BloatGrade + " · RTT under load"}
+	}
 	mt := []metric{
 		{"Download", fd, mbps(n.BestDL), ui.LevelOf(fd), "best mirror"},
 		{"Upload", fu, mbps(n.BestUL), ui.LevelOf(fu), ""},
-		{"Bufferbloat", fb, fmt.Sprintf("+%.0f ms", n.BloatMs), ui.LevelOfGrade(n.BloatGrade), "grade " + nz(n.BloatGrade, "?") + " · RTT under load"},
+		bloatMetric,
 	}
 	body := metrics(mt, iw)
 	body = append(body, "", section("mirrors"))
@@ -740,13 +744,24 @@ func (r *Report) ipBox(w int) string {
 		return ""
 	}
 	iw := w - 4
-	f := float64(ip.Score) / 100
-	lv := ui.LevelOfGrade(GradeIP(ip).Grade)
-	hint := ""
-	if len(ip.Notes) > 0 {
-		hint = ip.Notes[0]
+	answered, total, covPct, conf := ipcheck.Coverage(ip)
+	grade := GradeIP(ip).Grade
+	var body []string
+	if grade == "?" {
+		body = metrics([]metric{{"Cleanliness", 0, "N/A", 1, fmt.Sprintf("insufficient data (%d/%d checks)", answered, total)}}, iw)
+	} else {
+		f := float64(ip.Score) / 100
+		lv := ui.LevelOfGrade(grade)
+		hint := ""
+		if len(ip.Notes) > 0 {
+			hint = ip.Notes[0]
+		}
+		body = metrics([]metric{{"Cleanliness", f, fmt.Sprintf("%d/100", ip.Score), lv, hint}}, iw)
 	}
-	body := metrics([]metric{{"Cleanliness", f, fmt.Sprintf("%d/100", ip.Score), lv, hint}}, iw)
+	covLabel := ""
+	if total > 0 && (conf != "high" || answered < total) {
+		covLabel = fmt.Sprintf("%d/%d (%.0f%%) · %s", answered, total, covPct, conf)
+	}
 
 	flags := strings.Join(ip.Flags, ", ")
 	if ip.Hosting {
@@ -788,6 +803,7 @@ func (r *Report) ipBox(w int) string {
 		{"IPv4", ip.IPv4},
 		{"IPv6", ip.IPv6},
 		{"Stack", stackLabel},
+		{"Coverage", covLabel},
 		{"ASN", asn},
 		{"rDNS", ip.RDNS},
 		{"Flags", nz(flags, "none")},

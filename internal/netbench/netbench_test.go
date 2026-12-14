@@ -1,6 +1,11 @@
 package netbench
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -56,5 +61,28 @@ func TestNearestAndBloat(t *testing.T) {
 	}
 	if BloatGrade(1) != "A+" || BloatGrade(1000) != "F" {
 		t.Fatal("bloat grade")
+	}
+}
+
+func TestSuiteDoesNotFakeBloatGradeOnSpeedErrors(t *testing.T) {
+	// Server returns HTTP 500 for download/upload so speed tests fail while TCP ping succeeds.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	host, portStr, _ := strings.Cut(u.Host, ":")
+	port, _ := strconv.Atoi(portStr)
+	targets := []Target{{ID: "err-srv", Loc: "TST", City: "Test", CC: "DE", Region: "EU", Host: host, Port: port, DL: srv.URL, UL: srv.URL}}
+
+	res := Suite(context.Background(), SuiteOptions{Targets: targets})
+	if len(res.Speeds) == 0 {
+		t.Fatal("expected attempted speed tests")
+	}
+	if res.BloatGrade != "" {
+		t.Fatalf("expected empty BloatGrade when speed/bloat failed, got %q (bloat=%.1f)", res.BloatGrade, res.BloatMs)
+	}
+	if res.BestDL != 0 || res.BestUL != 0 {
+		t.Fatalf("expected 0 BestDL/BestUL on failed tests, got dl=%.1f ul=%.1f", res.BestDL, res.BestUL)
 	}
 }

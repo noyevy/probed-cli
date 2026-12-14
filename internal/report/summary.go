@@ -108,6 +108,26 @@ const OverallRule = "overall = rounded mean of area grades (A+=6 … F=1), at mo
 
 // VerdictText is the one-phrase meaning of an overall grade.
 func VerdictText(g string) string {
+	return VerdictTextFor(g, false)
+}
+
+// VerdictTextFor tailors the verdict text when only IP checks were run (e.g. --ip).
+func VerdictTextFor(g string, ipOnly bool) string {
+	if ipOnly {
+		switch g {
+		case "A+", "A":
+			return "Clean IP — consistent region and reputation"
+		case "B":
+			return "Good IP — minor caveats or datacenter flags"
+		case "C":
+			return "Mixed IP — partial restrictions or geo mismatch"
+		case "D":
+			return "Restricted IP — noticeable blocks or blacklist hits"
+		case "F":
+			return "Burned IP — serious restrictions or blacklist hits"
+		}
+		return "Not enough data for a verdict"
+	}
 	switch g {
 	case "A+", "A":
 		return "Excellent — honest resources, nothing serious to complain about"
@@ -303,7 +323,8 @@ func top(ps []point, n int) []string {
 func (r *Report) summarize() {
 	e := Explain(r.Verdict)
 	pros, cons := r.Highlights(3)
-	r.Overall = &Summary{Grade: e.Grade, Verdict: VerdictText(e.Grade), Pros: pros, Cons: cons, Formula: e.Formula, Reasons: e.Reasons}
+	ipOnly := r.IP != nil && r.CPU == nil && r.Disk == nil && r.Net == nil && r.Long == nil
+	r.Overall = &Summary{Grade: e.Grade, Verdict: VerdictTextFor(e.Grade, ipOnly), Pros: pros, Cons: cons, Formula: e.Formula, Reasons: e.Reasons}
 }
 
 // WritePlainSummary prints the overall grade with pros/cons (plain mode).

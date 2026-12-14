@@ -304,6 +304,9 @@ func renderSaved(o *options) int {
 		fmt.Fprintln(os.Stderr, app.Name+": --render:", err)
 		return 1
 	}
+	if r.IP != nil && r.IP.ProxyUsed != "" {
+		r.IP.ProxyUsed = ipcheck.SanitizeProxy(r.IP.ProxyUsed)
+	}
 	if o.hideIP {
 		ipcheck.Mask(r.IP)
 	}

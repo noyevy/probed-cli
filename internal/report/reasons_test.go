@@ -128,6 +128,55 @@ func TestFinalFooterAndVerbose(t *testing.T) {
 	}
 }
 
+func TestGradeIPInsufficientAndIPOnlyVerdict(t *testing.T) {
+	// Failed GeoIP + errored service must NOT receive A 100/100 or "honest resources".
+	r := &Report{
+		Profile: "ip",
+		IP: &ipcheck.Result{
+			Geo:      []ipcheck.Geo{{Source: "ipinfo.io", Error: "timeout"}},
+			Services: []ipcheck.Service{{Name: "Google", Status: "error", Detail: "timeout"}},
+			Score:    100,
+		},
+	}
+	r.Grade()
+	if len(r.Verdict) != 1 || r.Verdict[0].Grade != "?" {
+		t.Fatalf("expected IP grade ? on failed checks, got %+v", r.Verdict)
+	}
+	if r.Overall == nil || r.Overall.Grade != "?" || strings.Contains(r.Overall.Verdict, "honest resources") {
+		t.Fatalf("unexpected overall verdict for failed IP checks: %+v", r.Overall)
+	}
+
+	// Healthy IP-only report uses IP-specific verdict text, not server resources text.
+	rOK := &Report{
+		Profile: "ip",
+		IP: &ipcheck.Result{
+			Country:  "DE",
+			Geo:      []ipcheck.Geo{{Source: "ipinfo.io", Country: "DE"}},
+			Services: []ipcheck.Service{{Name: "Google", Status: "ok", Region: "DE"}},
+			Score:    100,
+		},
+	}
+	rOK.Grade()
+	if rOK.Overall == nil || rOK.Overall.Grade != "A" || strings.Contains(rOK.Overall.Verdict, "honest resources") || !strings.Contains(rOK.Overall.Verdict, "Clean IP") {
+		t.Fatalf("expected IP-specific verdict text, got %+v", rOK.Overall)
+	}
+
+	// Partial coverage (50%) caps grade at C even with 0 penalties.
+	rPart := &Report{
+		Profile: "ip",
+		IP: &ipcheck.Result{
+			Country:  "DE",
+			Geo:      []ipcheck.Geo{{Source: "a", Country: "DE"}, {Source: "b", Error: "timeout"}},
+			Services: []ipcheck.Service{{Name: "Google", Status: "ok", Region: "DE"}, {Name: "YouTube", Status: "error"}},
+			Score:    100,
+		},
+	}
+	rPart.Grade()
+	if rPart.Verdict[0].Grade != "C" || !hasReason(rPart.Verdict[0], "partial coverage") {
+		t.Fatalf("expected partial coverage cap at C, got %+v", rPart.Verdict[0])
+	}
+}
+
 func TestSummaryReasonsJSON(t *testing.T) {
 	r := fixture()
 	b, _ := json.Marshal(r.Overall)

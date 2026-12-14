@@ -254,15 +254,32 @@ func GradeNet(n *netbench.Result) Badge {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("packet loss ≥2%% to %d mirror(s), worst %.1f%% (%s) → −1 grade", lossy, worst, worstName))
 	}
 	b.Grade = g
-	b.Summary = fmt.Sprintf("%s↓ %s↑ · bloat +%.0f ms", mbps(n.BestDL), mbps(n.BestUL), n.BloatMs)
+	if n.BloatGrade != "" {
+		b.Summary = fmt.Sprintf("%s↓ %s↑ · bloat +%.0f ms", mbps(n.BestDL), mbps(n.BestUL), n.BloatMs)
+	} else {
+		b.Summary = fmt.Sprintf("%s↓ %s↑ · bloat n/a", mbps(n.BestDL), mbps(n.BestUL))
+	}
 	return b
 }
 
-// GradeIP maps the cleanliness score (A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40).
-// Reasons list every deduction from 100; they are recomputed from the raw data so
-// that old saved reports (whose notes had no points) render the same way.
+// GradeIP maps the cleanliness score (A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40) while
+// accounting for check coverage: failed/timed-out probes never produce a fake A 100/100.
 func GradeIP(ip *ipcheck.Result) Badge {
 	b := Badge{Area: "IP"}
+	answered, total, covPct, conf := ipcheck.Coverage(ip)
+	if conf == "insufficient" && (len(ip.Geo) > 0 || len(ip.Services) > 0 || ip.DNSBL != nil || ip.Score == 0) {
+		b.Grade = "?"
+		b.Summary = fmt.Sprintf("N/A · %d/%d checks answered (insufficient data)", answered, total)
+		if total > 0 {
+			b.Reasons = append(b.Reasons, fmt.Sprintf("insufficient data: only %d/%d checks answered (%.0f%%)", answered, total, covPct))
+		} else if len(ip.Notes) > 0 {
+			b.Reasons = append(b.Reasons, ip.Notes...)
+		} else {
+			b.Reasons = append(b.Reasons, "insufficient data: no IP checks completed")
+		}
+		return b
+	}
+
 	s := ip.Score
 	pens := ipcheck.Penalties(ip)
 	if len(ip.Geo) > 0 || ip.DNSBL != nil || len(ip.Services) > 0 {
@@ -287,6 +304,14 @@ func GradeIP(ip *ipcheck.Result) Badge {
 	sort.SliceStable(pens, func(i, j int) bool { return pens[i].Points > pens[j].Points })
 	for _, p := range pens {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("−%d %s", p.Points, p.Text))
+	}
+	if conf == "partial" {
+		if order[b.Grade] > order["C"] {
+			b.Grade = "C"
+			b.Reasons = append(b.Reasons, fmt.Sprintf("partial coverage: %d/%d checks answered (%.0f%%) → capped at C", answered, total, covPct))
+		} else {
+			b.Reasons = append(b.Reasons, fmt.Sprintf("partial coverage: %d/%d checks answered (%.0f%%)", answered, total, covPct))
+		}
 	}
 	if b.Grade != "A" {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("score %d/100 (≥90 for A) → %s", s, b.Grade))
@@ -313,6 +338,9 @@ func GradeIP(ip *ipcheck.Result) Badge {
 		parts = append(parts, fmt.Sprintf("%d DNSBL", len(ip.DNSBL.Listed)))
 	}
 	parts = append(parts, fmt.Sprintf("%d/%d services ok", countOK(ip.Services), len(ip.Services)))
+	if conf == "partial" {
+		parts = append(parts, fmt.Sprintf("coverage %.0f%%", covPct))
+	}
 	b.Summary = strings.Join(parts, " · ")
 	return b
 }

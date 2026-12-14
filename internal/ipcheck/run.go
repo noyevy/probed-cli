@@ -27,7 +27,7 @@ func Run(ctx context.Context, o Options) *Result {
 	if p == nil {
 		p = func(string) {}
 	}
-	r := &Result{ProxyUsed: o.Proxy}
+	r := &Result{ProxyUsed: SanitizeProxy(o.Proxy)}
 	if o.Proxy != "" {
 		if err := SetProxy(o.Proxy); err != nil {
 			r.Notes = append(r.Notes, err.Error())
@@ -336,6 +336,7 @@ func Aggregate(r *Result) {
 	}
 
 	r.Attention = collectAttention(r)
+	r.ChecksAnswered, r.ChecksTotal, r.CoveragePct, r.Confidence = Coverage(r)
 }
 
 func collectAttention(r *Result) []AttentionItem {

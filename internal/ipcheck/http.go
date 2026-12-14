@@ -71,6 +71,31 @@ var (
 	clientProxyNR  *http.Client
 )
 
+// SanitizeProxy removes any username/password (and path/query) from a proxy URL,
+// returning only scheme://host[:port] so credentials never leak into reports or UI.
+func SanitizeProxy(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	norm := raw
+	if !strings.Contains(norm, "://") {
+		norm = "http://" + norm
+	}
+	u, err := url.Parse(norm)
+	if err == nil && u.Host != "" {
+		return u.Scheme + "://" + u.Host
+	}
+	// Fallback for malformed inputs: strip any userinfo before '@'.
+	if idx := strings.LastIndex(raw, "@"); idx >= 0 {
+		if sch := strings.Index(raw, "://"); sch >= 0 && sch < idx {
+			return raw[:sch+3] + raw[idx+1:]
+		}
+		return raw[idx+1:]
+	}
+	return raw
+}
+
 // SetProxy configures an optional HTTP/HTTPS/SOCKS5 proxy for IP Region probes.
 func SetProxy(raw string) error {
 	raw = strings.TrimSpace(raw)

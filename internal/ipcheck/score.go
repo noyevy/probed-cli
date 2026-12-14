@@ -137,6 +137,47 @@ func countries(m map[string]int) string {
 	return strings.Join(out, " ")
 }
 
+// Coverage reports how many GeoIP and service checks returned a usable answer
+// (anything other than timeout/network error) vs total attempted.
+// Confidence is "high" (≥70%), "partial" (30–69%), or "insufficient" (<30% or 0).
+func Coverage(r *Result) (answered, total int, pct float64, confidence string) {
+	if r == nil {
+		return 0, 0, 0, "insufficient"
+	}
+	for _, g := range r.Geo {
+		total++
+		if g.Error == "" && g.Country != "" {
+			answered++
+		}
+	}
+	for _, sv := range r.Services {
+		total++
+		if sv.Status != "" && sv.Status != "error" {
+			answered++
+		}
+	}
+	if total == 0 && r.DNSBL != nil && r.DNSBL.Checked > 0 {
+		total = r.DNSBL.Checked
+		answered = r.DNSBL.Checked - r.DNSBL.Errors - len(r.DNSBL.Refused)
+		if answered < 0 {
+			answered = 0
+		}
+	}
+	if total == 0 || answered == 0 {
+		return answered, total, 0, "insufficient"
+	}
+	pct = float64(answered) / float64(total) * 100
+	pct = float64(int64(pct*10+0.5)) / 10
+	switch {
+	case pct < 30:
+		return answered, total, pct, "insufficient"
+	case pct < 70:
+		return answered, total, pct, "partial"
+	default:
+		return answered, total, pct, "high"
+	}
+}
+
 // Score computes the 0..100 cleanliness score and human notes.
 func Score(r *Result) (int, []string) {
 	s := 100
@@ -193,6 +234,9 @@ func Mask(r *Result) {
 		for i := range r.DTIH.ASNSample {
 			r.DTIH.ASNSample[i] = maskNetwork(r.DTIH.ASNSample[i], rep)
 		}
+	}
+	if r.ProxyUsed != "" {
+		r.ProxyUsed = SanitizeProxy(r.ProxyUsed)
 	}
 	if r.RDNS != "" {
 		r.RDNS = maskRDNS(r.RDNS, r.IPv4, r.IPv6)
