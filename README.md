@@ -37,13 +37,7 @@ PROBED_VERSION=v1.1.5 sh -c 'curl -sL probed.noyevy.com | sh'
 
 ## Пример вывода
 
-### Проверка сервера (`probed.noyevy.com`)
-
-![probed server benchmark](docs/preview-server.png)
-
-### Dual-stack IP Region (`ip.probed.noyevy.com`)
-
-![probed IP Region dual-stack](docs/preview-ip.png)
+![probed server benchmark and dual-stack IP Region](docs/preview.png)
 
 ## Что измеряется
 
