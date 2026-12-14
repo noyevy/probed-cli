@@ -284,3 +284,23 @@ func TestCoverageClassification(t *testing.T) {
 		t.Fatalf("expected partial 2/4, got %d/%d %.1f %s", ans, tot, pct, conf)
 	}
 }
+
+func TestJetBrainsWeightAndFamilyDedup(t *testing.T) {
+	if got := CountryCodeByName("Sweden"); got != "SE" {
+		t.Fatalf("CountryCodeByName(Sweden)=%q", got)
+	}
+	r := &Result{
+		Country: "PL",
+		Services: []Service{
+			{Name: "JetBrains", Status: "ok", Region: "IQ"},
+			{Name: "Disney+", Status: "unsupported"},
+			{Name: "Disney+ Access", Status: "unsupported"},
+			{Name: "Reddit", Status: "blocked"},
+			{Name: "Reddit Guest", Status: "blocked"},
+		},
+	}
+	// Expected penalties: -1 (JetBrains) + -6 (Disney+ family once) + -6 (Reddit family once) = -13 -> 87
+	if s, notes := Score(r); s != 87 {
+		t.Fatalf("expected score 87, got %d (%v)", s, notes)
+	}
+}

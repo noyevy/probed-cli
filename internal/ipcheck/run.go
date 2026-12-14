@@ -165,11 +165,17 @@ func Run(ctx context.Context, o Options) *Result {
 			sv.Name = s.name
 			sv.Group = s.group
 			if dualStack {
-				sv.StatusV6 = sv6.Status
-				sv.RegionV6 = sv6.Region
-				sv.DetailV6 = sv6.Detail
-				sv.EdgeV6 = sv6.Edge
-				sv.MsV6 = sv6.Ms
+				// Domains without AAAA records (IPv4-only services) return "DNS: no such host"
+				// over tcp6 while succeeding over IPv4 — mark them "na" instead of a scary error.
+				if sv6.Status == "error" && sv.Status != "error" && sv6.Detail == "DNS: no such host" {
+					sv.StatusV6 = "na"
+				} else {
+					sv.StatusV6 = sv6.Status
+					sv.RegionV6 = sv6.Region
+					sv.DetailV6 = sv6.Detail
+					sv.EdgeV6 = sv6.Edge
+					sv.MsV6 = sv6.Ms
+				}
 			}
 			mu.Lock()
 			r.Services = append(r.Services, sv)

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/noyevy/probed-cli/internal/ipcheck"
 	"github.com/noyevy/probed-cli/internal/ui"
 )
 
@@ -276,14 +277,22 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 		} else if ip.Country != "" && len(ip.Geo) > 1 {
 			pro(3, "All geo databases agree: %s", ip.Country)
 		}
-		var other []string
+		var other, otherLow []string
 		for _, s := range ip.Services {
 			if s.Region != "" && ip.Country != "" && len(s.Region) == 2 && !strings.EqualFold(s.Region, ip.Country) {
-				other = append(other, s.Name+" → "+s.Region)
+				entry := s.Name + " → " + s.Region
+				if ipcheck.RegionMismatchWeight(s.Name) <= 1 {
+					otherLow = append(otherLow, entry)
+				} else {
+					other = append(other, entry)
+				}
 			}
 		}
 		if len(other) > 0 {
 			con(3, "Region seen differently by %s", strings.Join(other, ", "))
+		}
+		if len(otherLow) > 0 {
+			con(1, "Stale geo reported by %s", strings.Join(otherLow, ", "))
 		}
 		if d := ip.DPI; d != nil {
 			if d.Verdict == "none" || d.Blocked == 0 {

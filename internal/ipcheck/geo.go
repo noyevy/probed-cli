@@ -308,46 +308,57 @@ func geoRIPE(ctx context.Context, ip string) Geo {
 
 func geoIPAPIIs(ctx context.Context, ip string) Geo {
 	g := Geo{Source: "ipapi.is"}
-	var v struct {
-		IP           string `json:"ip"`
-		IsDatacenter bool   `json:"is_datacenter"`
-		IsProxy      bool   `json:"is_proxy"`
-		IsVPN        bool   `json:"is_vpn"`
-		IsTor        bool   `json:"is_tor"`
-		IsAbuser     bool   `json:"is_abuser"`
-		IsMobile     bool   `json:"is_mobile"`
-		ASN          struct {
-			ASN  int    `json:"asn"`
-			Org  string `json:"org"`
-			Type string `json:"type"`
-		} `json:"asn"`
-		Location struct {
-			CountryCode string `json:"country_code"`
-			State       string `json:"state"`
-			City        string `json:"city"`
-		} `json:"location"`
-	}
 	u := "https://api.ipapi.is/"
 	if ip != "" {
 		u = "https://api.ipapi.is/?q=" + ip
 	}
-	if err := getJSON(ctx, u, &v); err != nil {
+	var raw map[string]any
+	if err := getJSON(ctx, u, &raw); err != nil {
 		g.Error = err.Error()
 		return g
 	}
-	g.IP = v.IP
-	g.Country = strings.ToUpper(v.Location.CountryCode)
-	g.Region = v.Location.State
-	g.City = v.Location.City
-	g.ASN = v.ASN.ASN
-	g.Org = v.ASN.Org
-	g.Type = v.ASN.Type
-	g.Hosting = bp(v.IsDatacenter)
-	g.Proxy = bp(v.IsProxy)
-	g.VPN = bp(v.IsVPN)
-	g.Tor = bp(v.IsTor)
-	g.Abuser = bp(v.IsAbuser)
-	if v.IsMobile {
+	str := func(m map[string]any, k string) string {
+		if v, ok := m[k].(string); ok {
+			return v
+		}
+		return ""
+	}
+	bl := func(m map[string]any, k string) *bool {
+		if v, ok := m[k].(bool); ok {
+			return bp(v)
+		}
+		return nil
+	}
+	g.IP = str(raw, "ip")
+	// Free endpoint returns flat fields ("country": "Sweden", "asn": "AS214640 Hostup AB");
+	// keyed/full responses nest them under "location" and "asn".
+	if loc, ok := raw["location"].(map[string]any); ok {
+		g.Country = strings.ToUpper(str(loc, "country_code"))
+		g.Region = str(loc, "state")
+		g.City = str(loc, "city")
+	} else {
+		g.Country = CountryCodeByName(str(raw, "country"))
+		g.Region = str(raw, "region")
+		g.City = str(raw, "city")
+	}
+	if asnObj, ok := raw["asn"].(map[string]any); ok {
+		if n, ok := asnObj["asn"].(float64); ok {
+			g.ASN = int(n)
+		}
+		g.Org = str(asnObj, "org")
+		g.Type = str(asnObj, "type")
+	} else if asnStr := str(raw, "asn"); asnStr != "" {
+		g.ASN, g.Org = ParseASN(asnStr)
+	}
+	if g.Org == "" {
+		g.Org = str(raw, "company")
+	}
+	g.Hosting = bl(raw, "is_datacenter")
+	g.Proxy = bl(raw, "is_proxy")
+	g.VPN = bl(raw, "is_vpn")
+	g.Tor = bl(raw, "is_tor")
+	g.Abuser = bl(raw, "is_abuser")
+	if m := bl(raw, "is_mobile"); m != nil && *m {
 		g.Type = "mobile"
 	}
 	return g

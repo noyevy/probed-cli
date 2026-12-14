@@ -87,10 +87,15 @@ func Penalties(r *Result) []Penalty {
 	}
 	pen := 0
 	var bad []string
+	seenFamily := map[string]bool{}
 	for _, sv := range r.Services {
 		switch sv.Status {
 		case "blocked", "unsupported", "captcha":
-			pen += 6
+			fam := serviceFamily(sv.Name)
+			if !seenFamily[fam] {
+				seenFamily[fam] = true
+				pen += 6
+			}
 			bad = append(bad, sv.Name+" ("+sv.Status+")")
 		}
 	}
@@ -100,19 +105,47 @@ func Penalties(r *Result) []Penalty {
 	if len(bad) > 0 {
 		add(pen, "restricted: %s", strings.Join(bad, ", "))
 	}
+	offPts := 0
 	var off []string
 	for _, sv := range r.Services {
 		if len(sv.Region) == 2 && r.Country != "" && !strings.EqualFold(sv.Region, r.Country) {
+			offPts += RegionMismatchWeight(sv.Name)
 			off = append(off, sv.Name+" → "+strings.ToUpper(sv.Region))
 		}
 	}
-	if len(off) > 0 {
-		add(3*len(off), "%d service(s) see another region: %s", len(off), strings.Join(off, ", "))
+	if len(off) > 0 && offPts > 0 {
+		add(offPts, "%d service(s) see another region: %s", len(off), strings.Join(off, ", "))
 	}
 	if r.Hosting {
 		add(5, "hosting / datacenter IP")
 	}
 	return ps
+}
+
+// RegionMismatchWeight returns the score penalty for a service reporting a different
+// country than the GeoIP consensus. Services known to ship stale geo databases
+// (such as JetBrains) carry lower weight so they don't over-penalize clean IPs.
+func RegionMismatchWeight(name string) int {
+	switch name {
+	case "JetBrains":
+		return 1
+	default:
+		return 3
+	}
+}
+
+func serviceFamily(name string) string {
+	low := strings.ToLower(strings.TrimSpace(name))
+	switch {
+	case strings.HasPrefix(low, "disney+"):
+		return "disney+"
+	case strings.HasPrefix(low, "reddit"):
+		return "reddit"
+	case strings.HasPrefix(low, "spotify"):
+		return "spotify"
+	default:
+		return low
+	}
 }
 
 func countries(m map[string]int) string {

@@ -11,6 +11,43 @@ func CountryName(cc string) string {
 	return cc
 }
 
+// CountryCodeByName maps a country code or English country name (e.g. "Sweden", "Poland")
+// back to its ISO 3166-1 alpha-2 code (e.g. "SE", "PL").
+func CountryCodeByName(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) == 2 {
+		up := strings.ToUpper(s)
+		if _, ok := countryNames[up]; ok {
+			return up
+		}
+	}
+	low := strings.ToLower(s)
+	for cc, name := range countryNames {
+		if strings.ToLower(name) == low {
+			return cc
+		}
+	}
+	switch low {
+	case "russian federation":
+		return "RU"
+	case "united states of america", "usa":
+		return "US"
+	case "uk", "great britain":
+		return "GB"
+	case "czech republic":
+		return "CZ"
+	case "korea, republic of":
+		return "KR"
+	case "taiwan, province of china":
+		return "TW"
+	case "viet nam":
+		return "VN"
+	case "hong kong sar":
+		return "HK"
+	}
+	return ""
+}
+
 var countryNames = map[string]string{
 	"AD": "Andorra", "AE": "United Arab Emirates", "AF": "Afghanistan", "AG": "Antigua & Barbuda",
 	"AL": "Albania", "AM": "Armenia", "AO": "Angola", "AR": "Argentina", "AT": "Austria",

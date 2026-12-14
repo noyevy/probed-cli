@@ -73,7 +73,7 @@ func TestGradeIPPenalties(t *testing.T) {
 		DNSBL:    &ipcheck.DNSBL{Checked: 23, Listed: []ipcheck.DNSBLHit{{Zone: "b.barracudacentral.org", Major: true}}}}
 	b := GradeIP(ip)
 	if b.Grade != "D" || !strings.HasPrefix(b.Reasons[0], "−25 listed in 1 DNSBL") || !hasReason(b, "−5 hosting") ||
-		!hasReason(b, "−10 geo databases disagree (PL×7 IQ×1)") || !hasReason(b, "JetBrains → IQ") || !hasReason(b, "score 57/100") {
+		!hasReason(b, "−10 geo databases disagree (PL×7 IQ×1)") || !hasReason(b, "JetBrains → IQ") || !hasReason(b, "score 59/100") {
 		t.Fatalf("ip %+v", b)
 	}
 }

@@ -355,8 +355,16 @@ func (r *Report) cpuBox(w int, verbose bool) string {
 	}
 	mt = append(mt, metric{"Steal", st, fmt.Sprintf("%.2f%%", c.StealAvg), lv, fmt.Sprintf("avg · peak %.2f%%", c.StealMax)})
 	if s := c.Sustained; s != nil {
-		f := 1 - linFrac(s.DropPct, 0, 25)
-		mt = append(mt, metric{"Sustained", f, fmt.Sprintf("−%.1f%%", s.DropPct), ui.LevelOf(f), fmt.Sprintf("%.0fs ", s.Seconds) + ui.SparkGradient(rates(s.Samples), 22)})
+		drop := s.DropPct
+		if math.Abs(drop) < 0.05 {
+			drop = 0
+		}
+		f := 1 - linFrac(drop, 0, 25)
+		val := fmt.Sprintf("−%.1f%%", drop)
+		if drop < 0 {
+			val = fmt.Sprintf("+%.1f%%", -drop)
+		}
+		mt = append(mt, metric{"Sustained", f, val, ui.LevelOf(f), fmt.Sprintf("%.0fs ", s.Seconds) + ui.SparkGradient(rates(s.Samples), 22)})
 	}
 	body := metrics(mt, iw)
 	t := Table{Headers: []string{"kernel", "1 thread", fmt.Sprintf("%d threads", c.Threads), "scaling", "steal", "cv"}, Right: map[int]bool{1: true, 2: true, 3: true, 4: true, 5: true}}
@@ -889,7 +897,7 @@ func (r *Report) ipBox(w int) string {
 					note := ""
 					if s.Status != "ok" && s.Detail != "" {
 						note = s.Detail
-					} else if s.StatusV6 != "" && s.StatusV6 != "ok" && s.DetailV6 != "" {
+					} else if s.StatusV6 != "" && s.StatusV6 != "ok" && s.StatusV6 != "na" && s.DetailV6 != "" {
 						note = "v6: " + s.DetailV6
 					}
 					rows = append(rows, []string{
@@ -1050,7 +1058,7 @@ func (r *Report) ipBox(w int) string {
 
 func fmtSvcCell(status, region, ref string, isRegion bool) string {
 	switch status {
-	case "":
+	case "", "na":
 		return ui.Dim("—")
 	case "error":
 		return ui.Dim("· err")
