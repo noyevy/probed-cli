@@ -14,7 +14,6 @@ package netbench
 var Mirrors = []Target{
 	// Russia
 	ookla("msk-procloud", "MSK", "Moscow", "RU", "RU", "speedtest.procloud.ru"),
-	ookla("msk-fdc", "MSK", "Moscow", "RU", "RU", "speedtest.dme.fdcservers.net"),
 	{ID: "msk-hostkey", Loc: "MSK", City: "Moscow", CC: "RU", Region: "RU", Host: "spd-rudp.hostkey.ru", Port: 80,
 		DL: "http://spd-rudp.hostkey.ru/files/1000mb.bin"},
 	{ID: "spb-selectel", Loc: "SPB", City: "St Petersburg", CC: "RU", Region: "RU", Host: "speedtest.selectel.ru", Port: 443,

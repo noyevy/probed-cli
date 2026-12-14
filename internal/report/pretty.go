@@ -336,15 +336,21 @@ func (r *Report) cpuBox(w int, verbose bool) string {
 		return ""
 	}
 	iw := w - 4
-	b := GradeCPU(c)
+	b := GradeCPUFor(c, r.System)
 	mt := []metric{
 		{"Single-core", logFrac(c.ScoreSingle, 250, 2500), fmt.Sprintf("%.0f pts", c.ScoreSingle), ui.LevelOf(logFrac(c.ScoreSingle, 250, 2500)), "1000 = one EPYC Milan vCPU"},
 	}
 	if c.Threads > 1 {
 		per := c.ScoreMulti / float64(c.Threads)
 		mt = append(mt, metric{"Multi-core", logFrac(per, 250, 2500), fmt.Sprintf("%.0f pts", c.ScoreMulti), ui.LevelOf(logFrac(per, 250, 2500)), fmt.Sprintf("%d threads", c.Threads)})
-		sc := linFrac(c.Scaling, 40, 95)
-		mt = append(mt, metric{"Scaling", sc, fmt.Sprintf("%.0f%%", c.Scaling), ui.LevelOf(sc), "multi ÷ (single × threads)"})
+		scLo, scHi := 40.0, 95.0
+		scHint := "multi ÷ (single × threads)"
+		if isBareMetalSMT(r.System) {
+			scLo, scHi = 30.0, 68.0
+			scHint = fmt.Sprintf("SMT: %d cores / %d threads", r.System.Cores, r.System.Threads)
+		}
+		sc := linFrac(c.Scaling, scLo, scHi)
+		mt = append(mt, metric{"Scaling", sc, fmt.Sprintf("%.0f%%", c.Scaling), ui.LevelOf(sc), scHint})
 	}
 	st := 1 - linFrac(c.StealAvg, 0, 10)
 	lv := 2

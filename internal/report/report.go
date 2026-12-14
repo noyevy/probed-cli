@@ -85,9 +85,21 @@ func down(g string) string {
 	return "F"
 }
 
-// GradeCPU grades steal, multi-core scaling and sustained drop.
+// isBareMetalSMT reports whether sys is a bare-metal host with SMT/Hyper-Threading
+// (more logical threads than physical cores), where linear 100% per-thread scaling
+// is physically impossible (~58–70% is healthy).
+func isBareMetalSMT(sys *sysinfo.Info) bool {
+	return sys != nil && sys.Virt == "bare metal" && sys.Cores > 0 && sys.Threads > sys.Cores
+}
+
+// GradeCPU grades steal, multi-core scaling and sustained drop (default VPS thresholds).
 // A needs: steal avg < 1% (peak < 5%), scaling ≥ 85% of the thread count, sustained drop < 6%.
 func GradeCPU(c *cpubench.Result) Badge {
+	return GradeCPUFor(c, nil)
+}
+
+// GradeCPUFor grades CPU with bare-metal SMT-aware scaling thresholds when applicable.
+func GradeCPUFor(c *cpubench.Result, sys *sysinfo.Info) Badge {
 	b := Badge{Area: "CPU"}
 	avg := c.StealAvg
 	peak := c.StealMax
@@ -119,18 +131,27 @@ func GradeCPU(c *cpubench.Result) Badge {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("steal peak %.1f%% (<5%% for A) → %s", peak, pg))
 	}
 	if c.Threads > 1 && c.Scaling > 0 {
+		aMin, bMin, cMin := 85.0, 70.0, 50.0
+		smt := isBareMetalSMT(sys)
+		if smt {
+			aMin, bMin, cMin = 58.0, 48.0, 35.0
+		}
 		sg := ""
 		switch {
-		case c.Scaling < 50:
+		case c.Scaling < cMin:
 			sg = "D"
-		case c.Scaling < 70:
+		case c.Scaling < bMin:
 			sg = "C"
-		case c.Scaling < 85:
+		case c.Scaling < aMin:
 			sg = "B"
 		}
 		if sg != "" {
 			g = Worst(g, sg)
-			b.Reasons = append(b.Reasons, fmt.Sprintf("multi-core scaling %.0f%% over %d threads (≥85%% for A) → %s", c.Scaling, c.Threads, sg))
+			if smt {
+				b.Reasons = append(b.Reasons, fmt.Sprintf("SMT multi-core scaling %.0f%% over %d threads (≥%.0f%% for A) → %s", c.Scaling, c.Threads, aMin, sg))
+			} else {
+				b.Reasons = append(b.Reasons, fmt.Sprintf("multi-core scaling %.0f%% over %d threads (≥%.0f%% for A) → %s", c.Scaling, c.Threads, aMin, sg))
+			}
 		}
 	}
 	if s := c.Sustained; s != nil {
@@ -359,7 +380,7 @@ func countOK(ss []ipcheck.Service) int {
 func (r *Report) Grade() {
 	r.Verdict = nil
 	if r.CPU != nil {
-		r.Verdict = append(r.Verdict, GradeCPU(r.CPU))
+		r.Verdict = append(r.Verdict, GradeCPUFor(r.CPU, r.System))
 	}
 	if r.Disk != nil {
 		r.Verdict = append(r.Verdict, GradeDisk(r.Disk))

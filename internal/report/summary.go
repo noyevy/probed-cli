@@ -97,7 +97,7 @@ func Explain(bs []Badge) Explanation {
 
 // AreaRules is what each area needs for an A (shown with --verbose).
 var AreaRules = map[string]string{
-	"CPU":  "A: steal avg <1% (peak <5%), multi-core scaling ≥85%, sustained drop <6%",
+	"CPU":  "A: steal avg <1% (peak <5%), multi-core scaling ≥85% (≥58% SMT), sustained drop <6%",
 	"Disk": "A: 4K rand read ≥50k IOPS, 4K rand write ≥30k IOPS, seq write ≥100 MB/s, no cache cliff",
 	"Net":  "A: download ≥900 Mbps, bufferbloat A, loss <2% to every mirror",
 	"IP":   "A: score ≥90/100 (B ≥75, C ≥60, D ≥40)",
@@ -165,10 +165,14 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 			con(8+x.StealMax/2, "CPU steal spikes up to %.1f%% (avg %.1f%%) — noisy neighbours", x.StealMax, x.StealAvg)
 		}
 		if x.Threads > 1 && x.Scaling > 0 {
+			hi, lo := 90.0, 70.0
+			if isBareMetalSMT(r.System) {
+				hi, lo = 62.0, 48.0
+			}
 			switch {
-			case x.Scaling >= 90:
+			case x.Scaling >= hi:
 				pro(6, "Multi-core scales %.0f%% across %d threads", x.Scaling, x.Threads)
-			case x.Scaling < 70:
+			case x.Scaling < lo:
 				con(8, "Weak multi-core scaling: %.0f%% of %d threads", x.Scaling, x.Threads)
 			}
 		}

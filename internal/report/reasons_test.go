@@ -10,6 +10,7 @@ import (
 	"github.com/noyevy/probed-cli/internal/ipcheck"
 	"github.com/noyevy/probed-cli/internal/long"
 	"github.com/noyevy/probed-cli/internal/netbench"
+	"github.com/noyevy/probed-cli/internal/sysinfo"
 	"github.com/noyevy/probed-cli/internal/ui"
 	"github.com/muesli/termenv"
 )
@@ -182,5 +183,48 @@ func TestSummaryReasonsJSON(t *testing.T) {
 	b, _ := json.Marshal(r.Overall)
 	if r.Overall.Grade == "A" || !strings.Contains(string(b), `"reasons":[`) || !strings.Contains(string(b), `"formula":"mean(`) {
 		t.Fatalf("%s", b)
+	}
+}
+
+func TestBareMetalSMTGrading(t *testing.T) {
+	bmSMT := &sysinfo.Info{Virt: "bare metal", Cores: 28, Threads: 56}
+	bmNoSMT := &sysinfo.Info{Virt: "bare metal", Cores: 8, Threads: 8}
+	vpsHT := &sysinfo.Info{Virt: "KVM", Cores: 2, Threads: 4}
+	vpsFlat := &sysinfo.Info{Virt: "KVM", Cores: 4, Threads: 4}
+
+	// Bare metal with SMT: 64% scaling across 56 logical threads is healthy -> A.
+	if b := GradeCPUFor(&cpubench.Result{Threads: 56, Scaling: 64, StealAvg: 0, StealMax: 0}, bmSMT); b.Grade != "A" || len(b.Reasons) != 0 {
+		t.Fatalf("expected bare-metal SMT 64%% -> A, got %+v", b)
+	}
+	if b := GradeCPUFor(&cpubench.Result{Threads: 56, Scaling: 52}, bmSMT); b.Grade != "B" || !hasReason(b, "SMT multi-core scaling 52%") || !hasReason(b, "≥58%") {
+		t.Fatalf("expected bare-metal SMT 52%% -> B, got %+v", b)
+	}
+	if b := GradeCPUFor(&cpubench.Result{Threads: 56, Scaling: 40}, bmSMT); b.Grade != "C" {
+		t.Fatalf("expected bare-metal SMT 40%% -> C, got %+v", b)
+	}
+	if b := GradeCPUFor(&cpubench.Result{Threads: 56, Scaling: 30}, bmSMT); b.Grade != "D" {
+		t.Fatalf("expected bare-metal SMT 30%% -> D, got %+v", b)
+	}
+
+	// VPS (even with Threads > Cores) and non-SMT bare metal keep strict 85/70/50 thresholds.
+	for _, sys := range []*sysinfo.Info{vpsHT, vpsFlat, bmNoSMT, nil} {
+		b := GradeCPUFor(&cpubench.Result{Threads: 4, Scaling: 64}, sys)
+		if b.Grade != "C" || !hasReason(b, "≥85%") || hasReason(b, "SMT") {
+			t.Fatalf("expected strict C for sys=%+v, got %+v", sys, b)
+		}
+	}
+
+	// Highlights must not flag 64% bare-metal SMT as weak scaling, while KVM 64% still is.
+	rBM := &Report{System: bmSMT, CPU: &cpubench.Result{Threads: 56, Scaling: 64, ScoreSingle: 527}}
+	pros, cons := rBM.Highlights(6)
+	joinedPros, joinedCons := strings.Join(pros, " | "), strings.Join(cons, " | ")
+	if !strings.Contains(joinedPros, "Multi-core scales 64%") || strings.Contains(joinedCons, "Weak multi-core scaling") {
+		t.Fatalf("unexpected bare-metal SMT highlights: pros=%v cons=%v", pros, cons)
+	}
+
+	rVPS := &Report{System: vpsFlat, CPU: &cpubench.Result{Threads: 4, Scaling: 64, ScoreSingle: 1000}}
+	_, vpsCons := rVPS.Highlights(6)
+	if !strings.Contains(strings.Join(vpsCons, " | "), "Weak multi-core scaling") {
+		t.Fatalf("expected KVM VPS 64%% scaling con, got %v", vpsCons)
 	}
 }

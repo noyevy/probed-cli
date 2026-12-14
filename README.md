@@ -46,7 +46,7 @@ PROBED_VERSION=v1.1.5 sh -c 'curl -sL probed.noyevy.com | sh'
 | **system** | CPU, ядра/потоки, частоты, RAM/swap, виртуализация (KVM, LXC, OpenVZ, Xen, VMware, bare metal), ядро, ОС, TCP CC + qdisc, IPv4/IPv6 | то же | то же |
 | **cpu** | детерминированные ядра на чистом Go (`sha256`, `AES-GCM`, решето простых) в 1 и N потоков, **`steal%`** из `/proc/stat`, частоты по ядрам | — | + 75 с sustained-нагрузки (проверка троттлинга после бёрста) |
 | **disk** | 256 MiB, `O_DIRECT` (откат на `O_DSYNC`), seq 1M, 4K rand QD1/QD16 (IOPS, p50/p95/p99) | — | файл больше RAM, кривая записи burst → sustained (cache cliff) |
-| **net** | TCP RTT/jitter/loss до 19 зеркал, download/upload (адаптивные чанки для 100M–10G) и **bufferbloat** под нагрузкой | — | все доступные зеркала в обе стороны, больше потоков |
+| **net** | TCP RTT/jitter/loss до 18 зеркал, download/upload (адаптивные чанки для 100M–10G) и **bufferbloat** под нагрузкой | — | все доступные зеркала в обе стороны, больше потоков |
 | **ip & region** | 8 баз GeoIP, ключевые платформы/AI/CDN, 12 DNSBL, Kinetio DTIH | **Полный dual-stack IPv4 + IPv6**: 11 баз GeoIP, 16 платформ, 12 AI API, 6 проверок доступности, 3 CDN PoP, 24 DNSBL, DTIH, Attention и покрытие `Coverage` | то же + все сервисы |
 | **dpi** | авто для RU IP (или `--dpi`): SNI-фильтрация, заморозка TCP на 16 КБ, MTProto | авто для RU IP (или `--dpi`) | то же, больше целей |
 | **long** | — | — | с `--long` / `--duration`: сэмплы CPU/steal каждые 30 с + 1 Hz TCP smokeping со спайками и потерями |
