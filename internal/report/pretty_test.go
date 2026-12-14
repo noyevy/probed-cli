@@ -117,9 +117,9 @@ func TestPrettyContent(t *testing.T) {
 	}
 	plain := ui.Strip(out)
 	for _, want := range []string{
-		"probed-cli", "v1.0.0", "╭─ ▸ Host", "EPYC", "8.0 GiB", "Swap", "2.0 GiB", "80.0 GiB", "203.0.113.7", "Frankfurt, DE", "AS64500", "Debian", "KVM",
-		"◆ CPU", "frequency (MHz, stress start -> end", "c0:", "4311 -> 3910", "−9.4% drop", "▰", "▱", "✓", "⚠", "✗", "◷ Long run", "⊘ DPI", "tcp16-freeze",
-		"Frankfurt", "fra-x", "▁", "HTTP 429", "100%", "Google (DE)", "Netflix (NL)", "ChatGPT", "barracuda", "Kinetio DTIH", "scanner×4", "★ Verdict", "████", "JSON report  r.json",
+		"probed-cli", "v1.0.0", "╭━ ▸ Host", "EPYC", "8.0 GiB", "Swap", "2.0 GiB", "80.0 GiB", "203.0.113.7", "Frankfurt, DE", "AS64500", "Debian", "KVM",
+		"◆ CPU", "frequency (MHz, stress start -> end", "c0:", "4311 -> 3910", "−9.4% drop", "━", "─", "✓", "⚠", "✗", "◷ Long run", "⊘ DPI", "tcp16-freeze",
+		"Frankfurt", "fra-x", "▁", "HTTP 429", "100%", "Google (DE)", "Netflix (NL)", "ChatGPT", "barracuda", "Kinetio DTIH", "scanner×4", "◈ Verdict", "██", "JSON report  r.json",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Errorf("fancy output lacks %q", want)

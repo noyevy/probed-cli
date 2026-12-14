@@ -16,21 +16,26 @@ import (
 // health bars, sparklines and the final grade card. Plain mode (pipes, --plain)
 // keeps using Table.Text from render.go.
 
-// Header is the gradient title line plus a thin rule.
+// Header is the signature probed telemetry masthead plus a precision hairline rule.
 func Header(version, profile, extra string, w int) string {
-	left := "  " + ui.Brand("probed-cli") + " " + ui.Key(version)
-	meta := ui.Dim("·") + " " + ui.Key("profile") + " " + ui.Value(profile)
+	left := "  " + ui.Accent("◈") + " " + ui.Brand("probed-cli") + " " + ui.Key(version)
+	profPill := ui.Chip(" " + profile + " ")
+	meta := profPill
 	if extra != "" {
-		meta += " " + ui.Dim("· "+extra)
+		meta += " " + ui.Dim(extra)
 	}
-	repo := ui.Dim(strings.TrimPrefix(app.Repo, "https://"))
+	right := ui.Dim(app.Domain)
 	line := left + "  " + meta
-	if gap := w - ui.VisibleLen(line) - ui.VisibleLen(repo) - 2; gap >= 2 {
-		line += strings.Repeat(" ", gap) + repo
+	if gap := w - ui.VisibleLen(line) - ui.VisibleLen(right) - 2; gap >= 2 {
+		line += strings.Repeat(" ", gap) + right
 	}
-	rule := ui.Brand(strings.Repeat("━", w))
+	ruleInner := ""
+	if w > 2 {
+		ruleInner = "╾" + strings.Repeat("─", w-2) + "╼"
+	}
+	rule := ui.Brand(ruleInner)
 	if !ui.Color {
-		rule = ui.Dim(strings.Repeat("━", w))
+		rule = ui.Dim(ruleInner)
 	}
 	return "\n" + line + "\n" + rule + "\n"
 }
@@ -292,7 +297,7 @@ func wrapDim(s string, w int) []string {
 	return out
 }
 
-func section(s string) string { return ui.Accent("┄ ") + ui.Key(s) }
+func section(s string) string { return ui.Accent("─▸ ") + ui.Bold(s) }
 
 // Pretty renders the given sections ("cpu", "disk", "net", "ip", "dpi", "long") as boxes.
 func (r *Report) Pretty(w int, keys ...string) string {
@@ -1243,9 +1248,9 @@ func (r *Report) Final(w int, links []string, verbose bool) string {
 	right = append(right, head)
 	var chips []string
 	for _, b := range r.Verdict {
-		chips = append(chips, ui.Key(b.Area)+" "+ui.GradeColor(b.Grade))
+		chips = append(chips, ui.Chip(" "+b.Area+" ")+" "+ui.GradeColor(b.Grade))
 	}
-	right = append(right, strings.Join(chips, ui.Dim("  ·  ")))
+	right = append(right, strings.Join(chips, "  "))
 	right = append(right, "")
 	for _, p := range s.Pros {
 		right = append(right, ui.Green("✓ ")+ui.Text(p))
@@ -1306,7 +1311,7 @@ func (r *Report) Final(w int, links []string, verbose bool) string {
 	if ui.Color {
 		tt = ui.Brand("Verdict")
 	}
-	out := "\n" + ui.Box(ui.Accent("★")+" "+tt, ui.Pill("overall "+s.Grade, ui.GradeHex(s.Grade)), body, w)
+	out := "\n" + ui.Box(ui.Accent("◈")+" "+tt, ui.Pill("overall "+s.Grade, ui.GradeHex(s.Grade)), body, w)
 	// footer under the card
 	foot := []string{ui.Dim(fmt.Sprintf("%s %s · %s · %s", app.Name+"-cli", r.Version, r.Profile, dur(r.Seconds)))}
 	for _, l := range links {

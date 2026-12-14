@@ -54,7 +54,7 @@ func TestTruncatePad(t *testing.T) {
 
 func TestWidgetsPlainAndColor(t *testing.T) {
 	Setup(Resolved{})
-	if b := Bar(0.5, 10); b != "▰▰▰▰▰▱▱▱▱▱" {
+	if b := Bar(0.5, 10); b != "━━━━━─────" {
 		t.Fatalf("plain bar %q", b)
 	}
 	if s := Spark([]float64{1, 2, 3, 4, 5, 6, 7, 8}, 0, false); s != "▁▂▃▄▅▆▇█" {
@@ -66,11 +66,11 @@ func TestWidgetsPlainAndColor(t *testing.T) {
 	Setup(Resolved{Color: true, Fancy: true, Profile: termenv.TrueColor})
 	defer Setup(Resolved{})
 	b := Bar(1, 10)
-	if !strings.Contains(b, "38;2;") || Strip(b) != "▰▰▰▰▰▰▰▰▰▰" {
+	if !strings.Contains(b, "38;2;") || Strip(b) != "━━━━━━━━━━" {
 		t.Fatalf("truecolor bar %q", b)
 	}
-	// first cell red, last green
-	if !strings.Contains(b, "38;2;248;113;113") || !strings.Contains(b, "38;2;73;222;128") {
+	// first cell rose red, last mint green
+	if !strings.Contains(b, "38;2;251;113;13") || !strings.Contains(b, "38;2;52;211;15") {
 		t.Fatalf("bar ramp %q", b)
 	}
 	if g := Brand("probed-cli"); strings.Count(g, "38;2;") != 10 || Strip(g) != "probed-cli" {
@@ -144,7 +144,7 @@ func TestBox(t *testing.T) {
 					t.Errorf("color=%v w=%d: line width %d: %q", color, w, VisibleLen(l), Strip(l))
 				}
 			}
-			if !strings.HasPrefix(Strip(lines[0]), "╭─") || !strings.HasPrefix(Strip(lines[4]), "╰") {
+			if !strings.HasPrefix(Strip(lines[0]), "╭━") || !strings.HasPrefix(Strip(lines[4]), "╰") {
 				t.Errorf("rounded border missing: %q", Strip(lines[0]))
 			}
 			if !color && strings.Contains(box, "\x1b") {

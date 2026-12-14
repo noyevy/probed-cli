@@ -41,13 +41,13 @@ func Ramp(t float64, stops ...RGB) RGB {
 }
 
 var (
-	// brand gradient: arctic ice → electric cyan → midnight indigo
-	gStart  = Hex("#E6F4F8")
-	gMid    = Hex("#5CE1E6")
-	gEnd    = Hex("#7C8CFF")
-	rRed    = Hex("#F87171")
+	// brand gradient: sky cyan → mint teal → soft indigo
+	gStart  = Hex("#38BDF8")
+	gMid    = Hex("#2DD4BF")
+	gEnd    = Hex("#818CF8")
+	rRed    = Hex("#FB7185")
 	rYellow = Hex("#FBBF24")
-	rGreen  = Hex("#4ADE80")
+	rGreen  = Hex("#34D399")
 )
 
 // Health maps 0 (bad) … 1 (good) to red → yellow → green.
@@ -85,8 +85,8 @@ func Gradient(s string, stops ...RGB) string {
 	return b.String()
 }
 
-// arctic ice → sky → electric cyan → indigo stops in ANSI256.
-var brandANSI256 = []lipgloss.Color{"195", "117", "80", "75", "105"}
+// sky → teal → mint → periwinkle → indigo stops in ANSI256.
+var brandANSI256 = []lipgloss.Color{"75", "80", "79", "111", "105"}
 
 // Brand renders "probed-cli" (and the header rule) ice → cyan → indigo.
 func Brand(s string) string {
@@ -113,8 +113,8 @@ func Brand(s string) string {
 	return Gradient(s, gStart, gMid, gEnd)
 }
 
-// Bar renders a score bar of w cells for frac ∈ [0,1]; filled cells follow the
-// red → yellow → green ramp by their position, so a short bar stays red.
+// Bar renders a continuous telemetry gauge of w cells for frac ∈ [0,1];
+// filled segments use heavy "━" tinted along the health ramp and remaining track uses thin "─".
 func Bar(frac float64, w int) string {
 	frac = clamp01(frac)
 	n := int(math.Round(frac * float64(w)))
@@ -122,7 +122,7 @@ func Bar(frac float64, w int) string {
 		n = 1
 	}
 	if !Color {
-		return strings.Repeat("▰", n) + strings.Repeat("▱", w-n)
+		return strings.Repeat("━", n) + strings.Repeat("─", w-n)
 	}
 	var b strings.Builder
 	for i := 0; i < n; i++ {
@@ -130,10 +130,10 @@ func Bar(frac float64, w int) string {
 		if w > 1 {
 			t = float64(i) / float64(w-1)
 		}
-		b.WriteString(rend.NewStyle().Foreground(Health(t).Color()).Render("▰"))
+		b.WriteString(rend.NewStyle().Foreground(Health(t).Color()).Render("━"))
 	}
 	if w-n > 0 {
-		b.WriteString(rend.NewStyle().Foreground(CEmpty).Render(strings.Repeat("▱", w-n)))
+		b.WriteString(rend.NewStyle().Foreground(CEmpty).Render(strings.Repeat("─", w-n)))
 	}
 	return b.String()
 }
@@ -249,17 +249,18 @@ func resample(xs []float64, n int) []float64 {
 	return out
 }
 
-// Box draws a rounded box of total width w with the title embedded into the top
-// edge and an optional right-hand badge (e.g. a grade pill).
+// Box draws a telemetry panel of total width w with a heavy top edge,
+// embedded title, optional right-hand badge, and clean rounded corners.
 func Box(title, badge string, body []string, w int) string {
 	bd := lipgloss.RoundedBorder()
+	topBar := "━"
 	inner := w - 4
 	if inner < 10 {
 		inner = 10
 	}
 	bc := func(s string) string { return fg(CBorder, s) }
 	var out strings.Builder
-	// top: ╭─ Title ───────── badge ─╮
+	// top: ╭━ Title ━━━━━━━━━ badge ━╮
 	t := ""
 	if title != "" {
 		t = " " + title + " "
@@ -276,7 +277,7 @@ func Box(title, badge string, body []string, w int) string {
 			fill = 0
 		}
 	}
-	out.WriteString(bc(bd.TopLeft+bd.Top) + t + bc(strings.Repeat(bd.Top, fill)) + b + bc(bd.Top+bd.TopRight) + "\n")
+	out.WriteString(bc(bd.TopLeft+topBar) + t + bc(strings.Repeat(topBar, fill)) + b + bc(topBar+bd.TopRight) + "\n")
 	for _, l := range body {
 		l = Truncate(l, inner)
 		out.WriteString(bc(bd.Left) + " " + Pad(l, inner) + " " + bc(bd.Right) + "\n")
@@ -298,15 +299,15 @@ func Chip(s string) string {
 	return rend.NewStyle().Foreground(CAccent).Background(CChipBg).Render(s)
 }
 
-// big block letters for the final grade (5 rows, 5 cols)
+// beveled block letters for the final grade (5 rows, 5 cols)
 var bigFont = map[rune][5]string{
-	'A': {" ███ ", "█   █", "█████", "█   █", "█   █"},
-	'B': {"████ ", "█   █", "████ ", "█   █", "████ "},
-	'C': {" ████", "█    ", "█    ", "█    ", " ████"},
-	'D': {"████ ", "█   █", "█   █", "█   █", "████ "},
+	'A': {"▄███▄", "█   █", "█████", "█   █", "█   █"},
+	'B': {"████▄", "█   █", "████ ", "█   █", "████▀"},
+	'C': {"▄████", "█    ", "█    ", "█    ", "▀████"},
+	'D': {"████▄", "█   █", "█   █", "█   █", "████▀"},
 	'F': {"█████", "█    ", "████ ", "█    ", "█    "},
-	'+': {"   ", " █ ", "███", " █ ", "   "},
-	'?': {"████ ", "    █", "  ██ ", "     ", "  █  "},
+	'+': {"     ", "  █  ", "█████", "  █  ", "     "},
+	'?': {"▄███▄", "    █", "  ▄█▀", "     ", "  █  "},
 }
 
 // BigGrade renders a grade like "A+" in 5-row block letters, shaded top → bottom.

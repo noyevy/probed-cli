@@ -131,12 +131,12 @@ var (
 	CBorder lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#334155", ANSI256: "239", ANSI: "8"}
 	CEmpty  lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#3B4A5E", ANSI256: "240", ANSI: "8"}
 	CChipBg lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#1E293B", ANSI256: "236", ANSI: "0"}
-	CGood   lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#4ADE80", ANSI256: "78", ANSI: "2"}
+	CGood   lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#34D399", ANSI256: "78", ANSI: "2"}
 	CWarn   lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#FBBF24", ANSI256: "214", ANSI: "3"}
-	CBad    lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#F87171", ANSI256: "203", ANSI: "1"}
-	CAccent lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#5CE1E6", ANSI256: "80", ANSI: "6"}
-	CCyan   lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#7DD3FC", ANSI256: "117", ANSI: "6"}
-	CInk    lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#0B1120", ANSI256: "233", ANSI: "0"}
+	CBad    lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#FB7185", ANSI256: "204", ANSI: "1"}
+	CAccent lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#38BDF8", ANSI256: "75", ANSI: "6"}
+	CCyan   lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#2DD4BF", ANSI256: "80", ANSI: "6"}
+	CInk    lipgloss.TerminalColor = lipgloss.CompleteColor{TrueColor: "#0A0F18", ANSI256: "233", ANSI: "0"}
 )
 
 func applyPalette(light bool) {
@@ -169,19 +169,19 @@ func applyPalette(light bool) {
 	CBorder = lipgloss.CompleteColor{TrueColor: "#334155", ANSI256: "239", ANSI: "8"}
 	CEmpty = lipgloss.CompleteColor{TrueColor: "#3B4A5E", ANSI256: "240", ANSI: "8"}
 	CChipBg = lipgloss.CompleteColor{TrueColor: "#1E293B", ANSI256: "236", ANSI: "0"}
-	CGood = lipgloss.CompleteColor{TrueColor: "#4ADE80", ANSI256: "78", ANSI: "2"}
+	CGood = lipgloss.CompleteColor{TrueColor: "#34D399", ANSI256: "78", ANSI: "2"}
 	CWarn = lipgloss.CompleteColor{TrueColor: "#FBBF24", ANSI256: "214", ANSI: "3"}
-	CBad = lipgloss.CompleteColor{TrueColor: "#F87171", ANSI256: "203", ANSI: "1"}
-	CAccent = lipgloss.CompleteColor{TrueColor: "#5CE1E6", ANSI256: "80", ANSI: "6"}
-	CCyan = lipgloss.CompleteColor{TrueColor: "#7DD3FC", ANSI256: "117", ANSI: "6"}
-	CInk = lipgloss.CompleteColor{TrueColor: "#0B1120", ANSI256: "233", ANSI: "0"}
-	gStart = Hex("#E6F4F8")
-	gMid = Hex("#5CE1E6")
-	gEnd = Hex("#7C8CFF")
-	rRed = Hex("#F87171")
+	CBad = lipgloss.CompleteColor{TrueColor: "#FB7185", ANSI256: "204", ANSI: "1"}
+	CAccent = lipgloss.CompleteColor{TrueColor: "#38BDF8", ANSI256: "75", ANSI: "6"}
+	CCyan = lipgloss.CompleteColor{TrueColor: "#2DD4BF", ANSI256: "80", ANSI: "6"}
+	CInk = lipgloss.CompleteColor{TrueColor: "#0A0F18", ANSI256: "233", ANSI: "0"}
+	gStart = Hex("#38BDF8")
+	gMid = Hex("#2DD4BF")
+	gEnd = Hex("#818CF8")
+	rRed = Hex("#FB7185")
 	rYellow = Hex("#FBBF24")
-	rGreen = Hex("#4ADE80")
-	brandANSI256 = []lipgloss.Color{"195", "117", "80", "75", "105"}
+	rGreen = Hex("#34D399")
+	brandANSI256 = []lipgloss.Color{"75", "80", "79", "111", "105"}
 }
 
 func fg(c lipgloss.TerminalColor, s string) string {
@@ -241,15 +241,15 @@ func GradeHex(g string) lipgloss.Color {
 	}
 	switch {
 	case strings.HasPrefix(g, "A"):
-		return lipgloss.Color("#4ADE80")
+		return lipgloss.Color("#34D399")
 	case g == "B":
-		return lipgloss.Color("#5CE1E6")
+		return lipgloss.Color("#38BDF8")
 	case g == "C":
 		return lipgloss.Color("#FBBF24")
 	case g == "D":
 		return lipgloss.Color("#FB923C")
 	case g == "F":
-		return lipgloss.Color("#F87171")
+		return lipgloss.Color("#FB7185")
 	}
 	return lipgloss.Color("#64748B")
 }
