@@ -235,7 +235,7 @@ func maskNetwork(s string, rep func(string) string) string {
 }
 
 // maskRDNS redacts the host octet of IPv4 if it appears inside the PTR hostname
-// (e.g. ip-81-90-20-65.example.com -> ip-81-90-20-*.example.com).
+// (e.g. ip-203-0-113-65.example.com -> ip-203-0-113-*.example.com).
 func maskRDNS(rdns, ipv4, _ string) string {
 	addr, err := netip.ParseAddr(strings.TrimSpace(ipv4))
 	if err != nil {

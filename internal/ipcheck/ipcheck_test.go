@@ -12,7 +12,7 @@ import (
 )
 
 func TestParseASN(t *testing.T) {
-	cases := map[string]int{"AS200954 Andrey": 200954, "AS13335": 13335, "15169": 15169, "": 0, "Google": 0}
+	cases := map[string]int{"AS64500 Example": 64500, "AS13335": 13335, "15169": 15169, "": 0, "Google": 0}
 	for in, want := range cases {
 		if got, _ := ParseASN(in); got != want {
 			t.Errorf("ParseASN(%q)=%d want %d", in, got, want)
@@ -43,13 +43,13 @@ func TestReverseAndClassify(t *testing.T) {
 
 func TestAggregateMismatchFlags(t *testing.T) {
 	r := &Result{Geo: []Geo{
-		{Source: "a", Country: "PL", ASN: 200954, Org: "Alterra", Hosting: bp(true), Proxy: bp(true)},
-		{Source: "b", Country: "PL", ASN: 200954},
-		{Source: "c", Country: "IQ", ASN: 48407, Tor: bp(true)},
+		{Source: "a", Country: "DE", ASN: 64500, Org: "Example Cloud", Hosting: bp(true), Proxy: bp(true)},
+		{Source: "b", Country: "DE", ASN: 64500},
+		{Source: "c", Country: "NL", ASN: 64501, Tor: bp(true)},
 		{Source: "d", Error: "rate limited", Country: "US"},
 	}}
 	Aggregate(r)
-	if r.Country != "PL" || !r.Mismatch || r.ASN != 200954 || r.Org != "Alterra" || !r.Hosting {
+	if r.Country != "DE" || !r.Mismatch || r.ASN != 64500 || r.Org != "Example Cloud" || !r.Hosting {
 		t.Fatalf("%+v", r)
 	}
 	if strings.Join(r.Flags, ",") != "tor" { // proxy needs 2 votes
@@ -110,34 +110,34 @@ func TestDigAndTrace(t *testing.T) {
 
 func TestMask(t *testing.T) {
 	r := &Result{
-		IPv4:     "81.90.20.65",
-		IPv6:     "2a0d:d940:1234:5678::1",
-		RDNS:     "ip-81-90-20-65.alterra.host",
-		Geo:      []Geo{{IP: "81.90.20.65"}, {IP: "2a0d:d940:1234:5678::1"}},
-		Services: []Service{{Detail: "seen 81.90.20.65 and 2a0d:d940:1234:5678::1"}},
+		IPv4:     "203.0.113.65",
+		IPv6:     "2001:db8:1234:5678::1",
+		RDNS:     "ip-203-0-113-65.example.net",
+		Geo:      []Geo{{IP: "203.0.113.65"}, {IP: "2001:db8:1234:5678::1"}},
+		Services: []Service{{Detail: "seen 203.0.113.65 and 2001:db8:1234:5678::1"}},
 	}
 	Mask(r)
-	if r.IPv4 != "81.90.20.0/24" || r.IPv6 != "2a0d:d940:1234::/48" {
+	if r.IPv4 != "203.0.113.0/24" || r.IPv6 != "2001:db8:1234::/48" {
 		t.Fatalf("masked IPs mismatch: v4=%q v6=%q", r.IPv4, r.IPv6)
 	}
-	if r.Geo[0].IP != "81.90.20.0/24" || r.Geo[1].IP != "2a0d:d940:1234::/48" {
+	if r.Geo[0].IP != "203.0.113.0/24" || r.Geo[1].IP != "2001:db8:1234::/48" {
 		t.Fatalf("geo IPs mismatch: %+v", r.Geo)
 	}
 	if strings.Contains(r.Services[0].Detail, ".65") || strings.Contains(r.Services[0].Detail, "5678") {
 		t.Fatalf("service detail leaked IP: %q", r.Services[0].Detail)
 	}
-	if r.RDNS != "ip-81-90-20-*.alterra.host" {
+	if r.RDNS != "ip-203-0-113-*.example.net" {
 		t.Fatalf("rDNS mismatch: %q", r.RDNS)
 	}
 	// Non-IP rDNS is preserved as-is.
-	r2 := &Result{IPv4: "81.90.20.65", RDNS: "mail.example.com"}
+	r2 := &Result{IPv4: "203.0.113.65", RDNS: "mail.example.com"}
 	Mask(r2)
 	if r2.RDNS != "mail.example.com" {
 		t.Fatalf("non-IP rDNS changed: %q", r2.RDNS)
 	}
 	// Idempotent when called twice.
 	Mask(r)
-	if r.IPv4 != "81.90.20.0/24" || r.IPv6 != "2a0d:d940:1234::/48" {
+	if r.IPv4 != "203.0.113.0/24" || r.IPv6 != "2001:db8:1234::/48" {
 		t.Fatalf("idempotency failed: v4=%q v6=%q", r.IPv4, r.IPv6)
 	}
 }
@@ -169,9 +169,9 @@ func TestTCP16Probe(t *testing.T) {
 
 func TestDTIHParseAndEvaluate(t *testing.T) {
 	raw := []byte(`{"feed":"public","entries":[
-		{"network":"81.90.24.10","family":4,"scope":"global","rung":"address","attack_types":["scanner"],"confidence":0},
-		{"network":"81.90.24.20","family":4,"scope":"global","rung":"address","attack_types":["bruteforce","scanner"],"confidence":0},
-		{"network":"81.90.25.0/24","family":4,"scope":"global","rung":"subnet","attack_types":["recon"],"confidence":0},
+		{"network":"198.51.100.10","family":4,"scope":"global","rung":"address","attack_types":["scanner"],"confidence":0},
+		{"network":"198.51.100.20","family":4,"scope":"global","rung":"address","attack_types":["bruteforce","scanner"],"confidence":0},
+		{"network":"198.51.101.0/24","family":4,"scope":"global","rung":"subnet","attack_types":["recon"],"confidence":0},
 		{"network":"1.2.3.4","family":4,"scope":"global","rung":"address","attack_types":["scanner"],"confidence":0}
 	]}`)
 	entries, err := ParseDTIHFeed(raw)
@@ -179,25 +179,25 @@ func TestDTIHParseAndEvaluate(t *testing.T) {
 		t.Fatalf("ParseDTIHFeed: %v, len=%d", err, len(entries))
 	}
 	asnPfx := []netip.Prefix{
-		netip.MustParsePrefix("81.90.24.0/23"),
+		netip.MustParsePrefix("198.51.100.0/23"),
 	}
-	d := EvaluateDTIH(entries, "81.90.24.10", "", 200954, asnPfx)
-	if !d.Listed || d.MatchNetwork != "81.90.24.10" || len(d.AttackTypes) != 1 || d.AttackTypes[0] != "scanner" {
+	d := EvaluateDTIH(entries, "198.51.100.10", "", 64500, asnPfx)
+	if !d.Listed || d.MatchNetwork != "198.51.100.10" || len(d.AttackTypes) != 1 || d.AttackTypes[0] != "scanner" {
 		t.Fatalf("listed mismatch: %+v", d)
 	}
-	if d.Subnet24 != "81.90.24.0/24" || d.Subnet24Hits != 2 || d.Subnet24Types["scanner"] != 2 || d.Subnet24Types["bruteforce"] != 1 {
+	if d.Subnet24 != "198.51.100.0/24" || d.Subnet24Hits != 2 || d.Subnet24Types["scanner"] != 2 || d.Subnet24Types["bruteforce"] != 1 {
 		t.Fatalf("subnet24 mismatch: %+v", d)
 	}
 	if d.ASNHits != 3 || d.ASNPrefixes != 1 || d.ASNTypes["recon"] != 1 {
 		t.Fatalf("asn mismatch: %+v", d)
 	}
 
-	r := &Result{IPv4: "81.90.24.10", Country: "PL", DTIH: d}
+	r := &Result{IPv4: "198.51.100.10", Country: "DE", DTIH: d}
 	if s, _ := Score(r); s != 75 {
 		t.Fatalf("expected score 75 for DTIH-listed IP, got %d", s)
 	}
 	Mask(r)
-	if r.DTIH.MatchNetwork != "81.90.24.0/24" || r.DTIH.Subnet24 != "81.90.24.0/24" {
+	if r.DTIH.MatchNetwork != "198.51.100.0/24" || r.DTIH.Subnet24 != "198.51.100.0/24" {
 		t.Fatalf("mask failed: %+v", r.DTIH)
 	}
 }

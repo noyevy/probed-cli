@@ -144,7 +144,7 @@ func TestBox(t *testing.T) {
 					t.Errorf("color=%v w=%d: line width %d: %q", color, w, VisibleLen(l), Strip(l))
 				}
 			}
-			if !strings.HasPrefix(Strip(lines[0]), "╭━") || !strings.HasPrefix(Strip(lines[4]), "╰") {
+			if !strings.HasPrefix(Strip(lines[0]), "╭─") || !strings.HasPrefix(Strip(lines[4]), "╰") {
 				t.Errorf("rounded border missing: %q", Strip(lines[0]))
 			}
 			if !color && strings.Contains(box, "\x1b") {

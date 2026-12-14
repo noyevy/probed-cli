@@ -50,7 +50,7 @@ func getJSON(ctx context.Context, url string, v any) error {
 	return nil
 }
 
-// ParseASN extracts 200954 from "AS200954 Some Org" / "AS200954" / "200954".
+// ParseASN extracts 64500 from "AS64500 Some Org" / "AS64500" / "64500".
 func ParseASN(s string) (int, string) {
 	s = strings.TrimSpace(s)
 	num, rest, _ := strings.Cut(s, " ")

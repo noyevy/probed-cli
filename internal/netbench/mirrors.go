@@ -1,7 +1,7 @@
 package netbench
 
-// Mirrors are public speed-test endpoints verified live on 2026-11-28 from Linux VPSes
-// in Warsaw (AS of 81.90.20.19) and Frankfurt: HTTP GET of a large file / Ookla
+// Mirrors are public speed-test endpoints verified live from European Linux VPSes
+// (Warsaw and Frankfurt): HTTP GET of a large file / Ookla
 // "legacy HTTP" /download?size=N, and POST /upload where the server accepts it.
 //
 // Sources: the server lists of yabs.sh, bench.sh, bench.tlab.pw / speed.tlab.pw, the

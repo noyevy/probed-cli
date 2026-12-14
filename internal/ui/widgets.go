@@ -249,18 +249,17 @@ func resample(xs []float64, n int) []float64 {
 	return out
 }
 
-// Box draws a telemetry panel of total width w with a heavy top edge,
-// embedded title, optional right-hand badge, and clean rounded corners.
+// Box draws a rounded box of total width w with the title embedded into the top
+// edge and an optional right-hand badge (e.g. a grade pill).
 func Box(title, badge string, body []string, w int) string {
 	bd := lipgloss.RoundedBorder()
-	topBar := "━"
 	inner := w - 4
 	if inner < 10 {
 		inner = 10
 	}
 	bc := func(s string) string { return fg(CBorder, s) }
 	var out strings.Builder
-	// top: ╭━ Title ━━━━━━━━━ badge ━╮
+	// top: ╭─ Title ───────── badge ─╮
 	t := ""
 	if title != "" {
 		t = " " + title + " "
@@ -277,7 +276,7 @@ func Box(title, badge string, body []string, w int) string {
 			fill = 0
 		}
 	}
-	out.WriteString(bc(bd.TopLeft+topBar) + t + bc(strings.Repeat(topBar, fill)) + b + bc(topBar+bd.TopRight) + "\n")
+	out.WriteString(bc(bd.TopLeft+bd.Top) + t + bc(strings.Repeat(bd.Top, fill)) + b + bc(bd.Top+bd.TopRight) + "\n")
 	for _, l := range body {
 		l = Truncate(l, inner)
 		out.WriteString(bc(bd.Left) + " " + Pad(l, inner) + " " + bc(bd.Right) + "\n")
