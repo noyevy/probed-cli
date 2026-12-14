@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>probed — честный тест VPS и реальный регион IP</title>
-<meta name="description" content="Один статический Go-бинарник для проверки VPS (CPU steal, диск O_DIRECT, 19 зеркал и bufferbloat) и dual-stack IP Region по IPv4 и IPv6 (11 баз GeoIP, 37 сервисов, AI API, CDN, DNSBL и DPI).">
+<title>probed — проверка сервера и региона IP</title>
+<meta name="description" content="Один статический Go-бинарник для проверки Linux-серверов (VPS и выделенных) и dual-stack IP Region по IPv4 и IPv6: CPU, диск, сеть, GeoIP, сервисы, DNSBL и DPI.">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -186,21 +186,23 @@ button{font:inherit}
 }
 .fetcher{
   display:inline-flex;
-  padding:2px;
-  border:1px solid var(--line);
-  border-radius:6px;
+  padding:3px;
+  border:1px solid var(--line2);
+  border-radius:8px;
   background:#0e1116;
+  flex-shrink:0;
 }
 .fetcher button{
-  padding:4px 10px;
+  padding:6px 13px;
   border:none;
-  border-radius:4px;
+  border-radius:5px;
   background:transparent;
   color:var(--ink3);
-  font:500 12px/1.2 var(--mono);
+  font:500 13px/1.2 var(--mono);
   cursor:pointer;
   transition:background .12s,color .12s;
 }
+.fetcher button:hover{color:var(--ink2)}
 .fetcher button[aria-pressed="true"]{
   background:var(--surf2);
   color:var(--ink);
@@ -251,8 +253,15 @@ button{font:inherit}
   overflow:auto;
   padding:18px 20px 28px;
   -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+  scrollbar-color:#262d38 transparent;
   transition:max-height .2s ease;
 }
+.tty-scroll::-webkit-scrollbar{width:7px;height:7px}
+.tty-scroll::-webkit-scrollbar-track{background:transparent}
+.tty-scroll::-webkit-scrollbar-corner{background:transparent}
+.tty-scroll::-webkit-scrollbar-thumb{background:#262d38;border-radius:999px}
+.tty-scroll::-webkit-scrollbar-thumb:hover{background:#374151}
 .tty-shell.expanded .tty-scroll{
   max-height:none;
 }
@@ -420,11 +429,13 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
 }
 @media (max-width:520px){
   .wrap{padding:0 16px}
-  .top{padding:18px 0 16px}
-  .nav{gap:14px;font-size:13.5px}
-  .hero{padding:28px 0 20px}
-  .hero h1{font-size:30px;max-width:none}
-  .hero-lead{font-size:15px;margin-bottom:22px}
+  .top{padding:16px 0 14px;gap:10px}
+  .brand{font-size:16px;gap:8px}
+  .ver{display:none}
+  .nav{gap:12px;font-size:13px;white-space:nowrap;flex-shrink:0}
+  .hero{padding:26px 0 20px}
+  .hero h1{font-size:28px;max-width:none}
+  .hero-lead{font-size:14.5px;margin-bottom:22px}
   .mode{padding:11px 12px}
   .mode-host{display:none}
   .stage{padding:14px}
@@ -435,7 +446,13 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
     gap:10px;
     padding:12px;
   }
-  .cmd-line{font-size:13px;white-space:normal;word-break:break-word}
+  .cmd-line{
+    flex:none;
+    width:100%;
+    font-size:13px;
+    white-space:normal;
+    word-break:break-word;
+  }
   .copy-primary{width:100%;padding:11px 16px;text-align:center}
   .tty-scroll{padding:12px 12px 24px;max-height:380px}
   pre.tty{font-size:11px}
@@ -462,7 +479,7 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
       <span class="ver">v1.1.5</span>
     </a>
     <nav class="nav" aria-label="Навигация">
-      <a href="#what">Что проверяет</a>
+      <a href="#what">Проверки</a>
       <a href="#flags">Флаги</a>
       <a href="https://github.com/noyevy/probed-cli" target="_blank" rel="noopener">GitHub</a>
     </nav>
@@ -470,12 +487,12 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
 
   <main>
     <section class="hero">
-      <h1>Честный тест VPS и реальный регион IP</h1>
-      <p class="hero-lead">Один статический Go-бинарник без fio, jq и speedtest-cli. Проверяет оверселл CPU, диск мимо кэша, сеть до 19 зеркал и то, какую страну видят 37 сервисов по IPv4 и IPv6. Скачивается во временную папку с проверкой SHA256SUMS и удаляется сам.</p>
+      <h1>Проверка сервера и региона IP одной командой</h1>
+      <p class="hero-lead">Один статический бинарник для VPS и выделенных серверов без установки зависимостей: проверяет CPU, диск, сеть и реальный регион IPv4/IPv6, а затем удаляется сам.</p>
 
       <div class="launcher">
         <div class="modes" role="tablist" aria-label="Режим проверки">
-          <button class="mode" role="tab" aria-selected="true" data-id="quick" data-host="probed.noyevy.com" data-desc="Быстрый прогон VPS: CPU и steal%, диск O_DIRECT, ближайшие зеркала, bufferbloat и базовый IP Region.">
+          <button class="mode" role="tab" aria-selected="true" data-id="quick" data-host="probed.noyevy.com" data-desc="Быстрый прогон сервера: CPU и steal%, диск O_DIRECT, ближайшие зеркала, bufferbloat и базовый IP Region.">
             <span class="mode-top"><span class="mode-name">Быстрый тест</span><span class="mode-dur">~30 с</span></span>
             <span class="mode-host">probed.noyevy.com</span>
           </button>
@@ -495,7 +512,7 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
 
         <div class="stage">
           <div class="stage-top">
-            <span class="stage-desc" id="stage-desc">Быстрый прогон VPS: CPU и steal%, диск O_DIRECT, ближайшие зеркала, bufferbloat и базовый IP Region.</span>
+            <span class="stage-desc" id="stage-desc">Быстрый прогон сервера: CPU и steal%, диск O_DIRECT, ближайшие зеркала, bufferbloat и базовый IP Region.</span>
             <div class="fetcher" role="group" aria-label="Утилита загрузки">
               <button type="button" data-fetch="curl" aria-pressed="true">curl</button>
               <button type="button" data-fetch="wget" aria-pressed="false">wget</button>
@@ -803,10 +820,10 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
       <div class="pillars">
         <div class="pillar">
           <div>
-            <h3>Не перепродан ли сервер</h3>
+            <h3>Как ведут себя железо и сеть</h3>
             <span class="pillar-k">CPU · Disk · Network</span>
           </div>
-          <p>Снимает <strong>steal%</strong> из <code>/proc/stat</code> прямо под нагрузкой и гонит 75 с sustained-стресса, чтобы поймать троттлинг. Диск тестируется через <strong>O_DIRECT</strong> с файлом больше RAM и перцентилями p50/p95/p99, а сеть — по 19 зеркалам с замером <strong>bufferbloat</strong> под нагрузкой.</p>
+          <p>Снимает <strong>steal%</strong> из <code>/proc/stat</code> прямо под нагрузкой и гонит 75 с sustained-стресса, чтобы поймать троттлинг и оверселл. Диск тестируется через <strong>O_DIRECT</strong> с файлом больше RAM и перцентилями p50/p95/p99, а сеть — по 19 зеркалам с замером <strong>bufferbloat</strong> под нагрузкой.</p>
         </div>
         <div class="pillar">
           <div>
