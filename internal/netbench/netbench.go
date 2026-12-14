@@ -301,10 +301,10 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 				var req *http.Request
 				var err error
 				if upload {
-					body := &countReader{c: &cnt, left: 25 << 20, buf: junk}
+					body := &countReader{c: &cnt, left: 4 << 20, buf: junk}
 					req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 					if err == nil {
-						req.ContentLength = 25 << 20
+						req.ContentLength = 4 << 20
 						req.Header.Set("Content-Type", "application/octet-stream")
 					}
 				} else {
@@ -456,7 +456,7 @@ loop:
 	if s.PeakMbps < s.Mbps { // very fast links hit the data cap before a full 1 s window
 		s.PeakMbps = s.Mbps
 	}
-	if okReq.Load() == 0 || total == 0 {
+	if total == 0 || (okReq.Load() == 0 && (!upload || lastErr != nil)) {
 		errMu.Lock()
 		if lastErr != nil {
 			s.Error = shortErr(lastErr)

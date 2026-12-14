@@ -86,3 +86,25 @@ func TestSuiteDoesNotFakeBloatGradeOnSpeedErrors(t *testing.T) {
 		t.Fatalf("expected 0 BestDL/BestUL on failed tests, got dl=%.1f ul=%.1f", res.BestDL, res.BestUL)
 	}
 }
+
+func TestUploadCompletesOnModerateLink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf := make([]byte, 64<<10)
+		for {
+			if _, err := r.Body.Read(buf); err != nil {
+				break
+			}
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	host, portStr, _ := strings.Cut(u.Host, ":")
+	port, _ := strconv.Atoi(portStr)
+	target := Target{ID: "ul-ok", Loc: "TST", City: "Test", CC: "DE", Region: "EU", Host: host, Port: port, UL: srv.URL}
+
+	s := Run(context.Background(), target, true, SpeedOptions{Streams: 2, Duration: 1500 * 1e6, Warmup: 200 * 1e6, MaxBytes: 64 << 20})
+	if s.Error != "" || s.Mbps <= 0 {
+		t.Fatalf("expected clean upload speed, got err=%q mbps=%.1f", s.Error, s.Mbps)
+	}
+}
