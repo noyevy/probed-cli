@@ -297,14 +297,22 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 			defer wg.Done()
 			buf := make([]byte, 128<<10)
 			fails := 0
+			reqs := 0
 			for ctx.Err() == nil && fails < 3 {
 				var req *http.Request
 				var err error
 				if upload {
-					body := &countReader{c: &cnt, left: 4 << 20, buf: junk}
+					// First POST per stream uses 4 MiB so 50–100 Mbps links complete
+					// a real HTTP 200 within warmup; steady-state POSTs use 25 MiB so
+					// 1–10 Gbps links don't lose throughput waiting on 200 OK RTTs.
+					chunk := int64(25 << 20)
+					if reqs == 0 {
+						chunk = 4 << 20
+					}
+					body := &countReader{c: &cnt, left: chunk, buf: junk}
 					req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 					if err == nil {
-						req.ContentLength = 4 << 20
+						req.ContentLength = chunk
 						req.Header.Set("Content-Type", "application/octet-stream")
 					}
 				} else {
@@ -338,6 +346,7 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 					continue
 				}
 				okReq.Add(1)
+				reqs++
 				for {
 					n, err := resp.Body.Read(buf)
 					if !upload {
@@ -456,7 +465,7 @@ loop:
 	if s.PeakMbps < s.Mbps { // very fast links hit the data cap before a full 1 s window
 		s.PeakMbps = s.Mbps
 	}
-	if total == 0 || (okReq.Load() == 0 && (!upload || lastErr != nil)) {
+	if okReq.Load() == 0 || total == 0 {
 		errMu.Lock()
 		if lastErr != nil {
 			s.Error = shortErr(lastErr)
