@@ -51,3 +51,18 @@ func TestBucketFor(t *testing.T) {
 		t.Fatal("bucket")
 	}
 }
+
+func TestAnalyzeBoundaryAndSliver(t *testing.T) {
+	res := &Result{
+		Seconds: 120.1,
+		CPU:     []CPUSample{{T: 10, Rate: 1000}, {T: 120.0, Rate: 900}},
+		Pings:   map[string][]PingPoint{"a": {{T: 10, RTT: 5}, {T: 120.0, RTT: 6}}},
+	}
+	Analyze(res, []netbench.Target{{ID: "a", City: "A"}}, time.Minute)
+	if len(res.Intervals) != 2 {
+		t.Fatalf("expected 2 intervals without 0.1s sliver, got %d: %+v", len(res.Intervals), res.Intervals)
+	}
+	if res.Intervals[1].CPUAvg != 900 || res.Intervals[1].Targets[0].P50 != 6 {
+		t.Fatalf("boundary sample at T=120.0 dropped: %+v", res.Intervals[1])
+	}
+}

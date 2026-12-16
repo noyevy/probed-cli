@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Percentile returns the p-th percentile (0..100) of xs using nearest-rank on a sorted copy.
+// Percentile returns the p-th percentile (0..100) of xs using linear interpolation on a sorted copy.
 func Percentile(xs []float64, p float64) float64 {
 	if len(xs) == 0 {
 		return 0
@@ -19,7 +19,7 @@ func Percentile(xs []float64, p float64) float64 {
 
 // PercentileSorted is Percentile for already sorted input.
 func PercentileSorted(s []float64, p float64) float64 {
-	if len(s) == 0 {
+	if len(s) == 0 || math.IsNaN(p) {
 		return 0
 	}
 	if p <= 0 {
@@ -65,11 +65,18 @@ func StdDev(xs []float64) float64 {
 
 // CV is the coefficient of variation in percent.
 func CV(xs []float64) float64 {
+	if len(xs) < 2 {
+		return 0
+	}
 	m := Mean(xs)
 	if m == 0 {
 		return 0
 	}
-	return StdDev(xs) / m * 100
+	var t float64
+	for _, x := range xs {
+		t += (x - m) * (x - m)
+	}
+	return math.Sqrt(t/float64(len(xs))) / math.Abs(m) * 100
 }
 
 // Jitter is the mean absolute difference between consecutive samples (RFC 3550 style, unsmoothed).
@@ -100,8 +107,15 @@ func MinMax(xs []float64) (float64, float64) {
 // Ms converts a duration to float milliseconds.
 func Ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 
-// Round to n decimals (keeps JSON tidy).
+// Round to n decimals (keeps JSON tidy, avoids -0.0).
 func Round(x float64, n int) float64 {
+	if math.IsNaN(x) || math.IsInf(x, 0) {
+		return 0
+	}
 	p := math.Pow(10, float64(n))
-	return math.Round(x*p) / p
+	v := math.Round(x*p) / p
+	if v == 0 {
+		return 0
+	}
+	return v
 }

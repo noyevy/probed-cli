@@ -42,8 +42,12 @@ func TestAreaReasons(t *testing.T) {
 		t.Fatalf("cpu %+v", c)
 	}
 	d := GradeDisk(&disk.Result{Direct: true, RandRead: &disk.Phase{IOPS: 18200}, RandWrite: &disk.Phase{IOPS: 9000}, SeqWrite: &disk.Phase{MBps: 80}})
-	if d.Grade != "F" || !hasReason(d, "→ F") {
+	if d.Grade != "D" || !hasReason(d, "→ D") {
 		t.Fatalf("disk grade %+v", d)
+	}
+	df := GradeDisk(&disk.Result{Direct: true, RandRead: &disk.Phase{IOPS: 60000}, RandWrite: &disk.Phase{IOPS: 40000}, SeqWrite: &disk.Phase{MBps: 30}})
+	if df.Grade != "F" || !hasReason(df, "→ F") {
+		t.Fatalf("disk slow seq grade %+v", df)
 	}
 	for _, want := range []string{"4K rand read 18.2k IOPS (<50k for A)", "4K rand write 9.0k IOPS (<30k for A)", "seq write 80 MB/s"} {
 		if !hasReason(d, want) {
@@ -226,5 +230,53 @@ func TestBareMetalSMTGrading(t *testing.T) {
 	_, vpsCons := rVPS.Highlights(6)
 	if !strings.Contains(strings.Join(vpsCons, " | "), "Weak multi-core scaling") {
 		t.Fatalf("expected KVM VPS 64%% scaling con, got %v", vpsCons)
+	}
+}
+
+func TestWorstNilGuardsDNSBLAndDualStack(t *testing.T) {
+	if Worst("A", "?") != "A" || Worst("?", "B") != "B" {
+		t.Fatalf("Worst mishandled unknown grade")
+	}
+	for _, b := range []Badge{GradeCPU(nil), GradeDisk(nil), GradeNet(nil), GradeIP(nil), GradeLong(nil)} {
+		if b.Grade != "?" {
+			t.Fatalf("expected ? for nil input, got %+v", b)
+		}
+	}
+	// All DNSBL lookups errored -> must NOT claim clean in Highlights or Tables.
+	rErr := &Report{IP: &ipcheck.Result{
+		Country: "DE",
+		DNSBL:   &ipcheck.DNSBL{Checked: 0, Errors: 12},
+		Geo:     []ipcheck.Geo{{Source: "ipinfo.io", Country: "DE"}},
+	}}
+	pros, _ := rErr.Highlights(6)
+	if strings.Contains(strings.Join(pros, " | "), "clean in") {
+		t.Fatalf("errored DNSBL falsely reported as clean: %v", pros)
+	}
+	// Partial coverage at 100/100 score -> no contradictory "score 100/100 (≥90 for A) → C".
+	bPart := GradeIP(&ipcheck.Result{
+		Country: "DE",
+		Geo:     []ipcheck.Geo{{Source: "ipinfo.io", Country: "DE"}, {Source: "ipwho.is", Error: "timeout"}},
+	})
+	if bPart.Grade != "C" || hasReason(bPart, "score 100/100") {
+		t.Fatalf("unexpected partial coverage grade/reasons: %+v", bPart)
+	}
+	// Dual-stack tables must include v6 columns, and fmtCDNCell("na") must not show red "✗ na".
+	rDS := &Report{IP: &ipcheck.Result{
+		IPv4: "1.2.3.4", IPv6: "2001:db8::1", DualStack: true, Country: "DE",
+		Geo:      []ipcheck.Geo{{Source: "ipinfo.io", Country: "DE", CountryV6: "NL"}},
+		Services: []ipcheck.Service{{Name: "Netflix CDN", Group: ipcheck.GroupCDN, Status: "ok", Edge: "FRA", StatusV6: "na"}},
+	}}
+	ui.Setup(ui.Resolved{})
+	var foundV6 bool
+	for _, tbl := range rDS.Tables() {
+		if strings.Contains(strings.Join(tbl.Headers, ","), "v6") {
+			foundV6 = true
+		}
+	}
+	if !foundV6 {
+		t.Fatal("expected v6 columns in plain/Markdown tables for dual-stack report")
+	}
+	if got := ui.Strip(fmtCDNCell("na", "", "", "", "DE")); got != "—" {
+		t.Fatalf("fmtCDNCell(na) = %q, want —", got)
 	}
 }

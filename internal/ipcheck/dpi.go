@@ -52,8 +52,12 @@ func probeSNI(ctx context.Context, host string) DPIProbe {
 	p := DPIProbe{Name: host, Target: host + ":443", Kind: "sni"}
 	t := time.Now()
 	d := net.Dialer{Timeout: 5 * time.Second}
-	c, err := d.DialContext(ctx, "tcp4", host+":443")
+	c, err := d.DialContext(ctx, "tcp", host+":443")
 	if err != nil {
+		if ctx.Err() != nil {
+			p.Status, p.Detail = "error", "cancelled"
+			return p
+		}
 		p.Status, p.Detail = "blocked", "TCP: "+shortErr(err)
 		var de *net.DNSError
 		if errors.As(err, &de) {
@@ -65,6 +69,10 @@ func probeSNI(ctx context.Context, host string) DPIProbe {
 	_ = c.SetDeadline(time.Now().Add(6 * time.Second))
 	tc := tls.Client(c, &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}})
 	if err := tc.HandshakeContext(ctx); err != nil {
+		if ctx.Err() != nil {
+			p.Status, p.Detail = "error", "cancelled"
+			return p
+		}
 		p.Status, p.Detail = "blocked", "TLS handshake "+shortErr(err)+" (SNI filter?)"
 		p.Ms = round1(float64(time.Since(t).Microseconds()) / 1000)
 		return p
@@ -75,15 +83,19 @@ func probeSNI(ctx context.Context, host string) DPIProbe {
 }
 
 // probeTCP16 reads up to 64 KB; a flow that stalls after a handful of KB is the TSPU signature.
-func probeTCP16(ctx context.Context, name, url string) DPIProbe {
-	p := DPIProbe{Name: name, Target: hostOf(url), Kind: "tcp16"}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+func probeTCP16(ctx context.Context, name, rawURL string) DPIProbe {
+	p := DPIProbe{Name: name, Target: hostOf(rawURL), Kind: "tcp16"}
+	pctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(pctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		p.Status, p.Detail = "error", shortErr(err)
+		return p
+	}
 	req.Header.Set("User-Agent", "curl/8.5.0")
 	req.Header.Set("Accept-Encoding", "identity")
 	t := time.Now()
-	r, err := client4.Do(req)
+	r, err := pickClient(pctx, reqOpt{}).Do(req)
 	if err != nil {
 		p.Status, p.Detail = "error", shortErr(err)
 		return p
@@ -107,10 +119,12 @@ func probeTCP16(ctx context.Context, name, url string) DPIProbe {
 	p.Bytes = n
 	p.Ms = round1(float64(time.Since(t).Microseconds()) / 1000)
 	switch {
-	case n >= tcp16Want || rerr == io.EOF:
+	case n >= tcp16Want || (rerr == io.EOF && n > 0):
 		p.Status, p.Detail = "ok", fmt.Sprintf("%d KB in %.0f ms", n>>10, p.Ms)
 	case n > 0:
 		p.Status, p.Detail = "throttled", fmt.Sprintf("stalled after %d KB (%s)", n>>10, shortErr(rerr))
+	case ctx.Err() != nil:
+		p.Status, p.Detail = "error", "cancelled"
 	default:
 		p.Status, p.Detail = "blocked", "no data: "+shortErr(rerr)
 	}
@@ -126,6 +140,8 @@ func probeMTProto(ctx context.Context, dc int, ip string) DPIProbe {
 	switch {
 	case ok:
 		p.Status = "ok"
+	case ctx.Err() != nil:
+		p.Status, p.Detail = "error", "cancelled"
 	case err != nil:
 		p.Status, p.Detail = "blocked", shortErr(err)
 	default:
@@ -186,11 +202,13 @@ func mtprotoPing(ctx context.Context, dc int, addr string) (bool, error) {
 	out := append(append([]byte{}, h[:56]...), sealed[56:]...)
 
 	d := net.Dialer{Timeout: 5 * time.Second}
-	c, err := d.DialContext(ctx, "tcp4", addr)
+	c, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return false, err
 	}
 	defer c.Close()
+	stopCancel := context.AfterFunc(ctx, func() { _ = c.SetDeadline(time.Now()) })
+	defer stopCancel()
 	_ = c.SetDeadline(time.Now().Add(6 * time.Second))
 	if _, err := c.Write(out); err != nil {
 		return false, err

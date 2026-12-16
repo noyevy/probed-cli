@@ -241,9 +241,9 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 	}
 	if ip := r.IP; ip != nil {
 		if b := ip.DNSBL; b != nil {
-			if len(b.Listed) == 0 {
+			if len(b.Listed) == 0 && b.Checked > 0 {
 				pro(6, "IP is clean in %d DNS blacklists", b.Checked)
-			} else {
+			} else if len(b.Listed) > 0 {
 				w, major := 8.0, 0
 				var zs []string
 				for _, h := range b.Listed {
@@ -258,27 +258,47 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 				con(w, "IP listed in %d DNSBL: %s", len(b.Listed), strings.Join(zs, ", "))
 			}
 		}
+		if d := ip.DTIH; d != nil && d.Error == "" {
+			if d.Listed {
+				if len(d.AttackTypes) > 0 {
+					con(11, "IP listed in Kinetio DTIH (%s)", strings.Join(d.AttackTypes, ", "))
+				} else {
+					con(11, "IP listed in Kinetio DTIH")
+				}
+			} else if d.Subnet24Hits >= 3 {
+				con(4, "Noisy /24 in Kinetio DTIH (%d hits)", d.Subnet24Hits)
+			}
+		}
 		var blocked, ok []string
 		for _, s := range ip.Services {
 			switch s.Status {
 			case "ok":
 				ok = append(ok, s.Name)
-			case "error":
+			case "error", "", "na":
 			default:
 				blocked = append(blocked, s.Name+" ("+s.Status+")")
+			}
+			if ip.DualStack && s.Status == "ok" && (s.StatusV6 == "blocked" || s.StatusV6 == "unsupported" || s.StatusV6 == "captcha") {
+				blocked = append(blocked, s.Name+" [v6] ("+s.StatusV6+")")
 			}
 		}
 		if len(blocked) > 0 {
 			con(9+float64(len(blocked)), "%d service(s) restrict this IP: %s", len(blocked), strings.Join(blocked, ", "))
-		} else if len(ok) > 0 {
+		} else if len(ok) > 0 && (len(ok) == len(ip.Services) || len(ok)*2 >= len(ip.Services)) {
 			pro(6, "All %d popular services work from this IP", len(ok))
 		}
 		if len(ip.Flags) > 0 {
 			con(9, "IP flagged as %s", strings.Join(ip.Flags, ", "))
 		}
+		geoOK := 0
+		for _, g := range ip.Geo {
+			if g.Error == "" && g.Country != "" {
+				geoOK++
+			}
+		}
 		if ip.Mismatch {
 			con(5, "Geo databases disagree on the country (%s)", countriesStr(ip.Countries))
-		} else if ip.Country != "" && len(ip.Geo) > 1 {
+		} else if ip.Country != "" && geoOK > 1 {
 			pro(3, "All geo databases agree: %s", ip.Country)
 		}
 		var other, otherLow []string

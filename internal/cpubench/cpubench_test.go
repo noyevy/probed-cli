@@ -22,6 +22,13 @@ func TestParseProcStatDelta(t *testing.T) {
 	if Delta(CPUTimes{}, b).OK {
 		t.Fatal("expected !OK")
 	}
+	// Linux NO_HZ idle/iowait dip must never cause uint64 underflow.
+	dipA := CPUTimes{User: 100, Idle: 500, IOWait: 10, Steal: 5, OK: true}
+	dipB := CPUTimes{User: 150, Idle: 498, IOWait: 9, Steal: 15, OK: true}
+	uDip := Delta(dipA, dipB)
+	if !uDip.OK || uDip.Steal < 0 || uDip.Steal > 100 || uDip.Busy < 0 || uDip.Busy > 100 || uDip.IOWait != 0 {
+		t.Fatalf("unexpected underflow in Delta: %+v", uDip)
+	}
 }
 
 func TestExecAndScore(t *testing.T) {

@@ -93,3 +93,23 @@ func TestIPRegionProfileAndStackFlags(t *testing.T) {
 		t.Fatal("-4 and -6 should be mutually exclusive")
 	}
 }
+
+func TestFlagEdgeCases(t *testing.T) {
+	o, err := parseArgs([]string{"--plain=false", "--hide-ip=false", "--verbose=false"})
+	if err != nil || o.plain || o.hideIP || o.verbose {
+		t.Fatalf("=false on bool flags failed: %+v %v", o, err)
+	}
+	for _, bad := range [][]string{
+		{"--plain=maybe"},
+		{"---quick"},
+		{"--only="},
+		{"--render="},
+		{"--duration", "1d_junk_d"},
+		{"--duration", "200000d"},
+		{"--duration", "9999999999999"},
+	} {
+		if _, err := parseArgs(bad); err == nil {
+			t.Errorf("%v: expected error", bad)
+		}
+	}
+}

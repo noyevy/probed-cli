@@ -102,6 +102,7 @@ type Run struct {
 	CoreMHz     []float64 `json:"core_mhz,omitempty"`
 	Samples     []Sample  `json:"samples,omitempty"`
 	coreSamples [][]float64
+	maxSteal    float64
 }
 
 // CoreFreq holds start (initial under load) and end frequency (MHz) for one logical CPU during stress.
@@ -189,8 +190,15 @@ loop:
 					coreCnt[i]++
 				}
 			}
-			s := Sample{T: stats.Round(now.Sub(t0).Seconds(), 2), Rate: float64(cur-prevOps) * scale / now.Sub(prevT).Seconds(), StealPct: stats.Round(u.Steal, 2), BusyPct: stats.Round(u.Busy, 1), MHz: stats.Round(curMHz, 0)}
-			s.Rate = stats.Round(s.Rate, 1)
+			dtSec := now.Sub(prevT).Seconds()
+			rate := 0.0
+			if dtSec > 0 {
+				rate = float64(cur-prevOps) * scale / dtSec
+			}
+			s := Sample{T: stats.Round(now.Sub(t0).Seconds(), 2), Rate: stats.Round(rate, 1), StealPct: stats.Round(u.Steal, 2), BusyPct: stats.Round(u.Busy, 1), MHz: stats.Round(curMHz, 0)}
+			if s.StealPct > r.maxSteal {
+				r.maxSteal = s.StealPct
+			}
 			rates = append(rates, s.Rate)
 			if s.MHz > 0 {
 				mhzs = append(mhzs, s.MHz)
@@ -205,16 +213,22 @@ loop:
 		}
 	}
 	tk.Stop()
+	close(stop)
+	wg.Wait()
 	total := ops.Load()
 	el := time.Since(t0)
 	stEnd := ReadTimes()
-	close(stop)
-	wg.Wait()
 	u := Delta(st0, stEnd)
-	r.Seconds = stats.Round(el.Seconds(), 2)
-	r.Rate = stats.Round(float64(total)*scale/el.Seconds(), 1)
+	elSec := el.Seconds()
+	r.Seconds = stats.Round(elSec, 2)
+	if elSec > 0 {
+		r.Rate = stats.Round(float64(total)*scale/elSec, 1)
+	}
 	r.CV = stats.Round(stats.CV(rates), 1)
 	r.StealPct = stats.Round(u.Steal, 2)
+	if r.StealPct > r.maxSteal {
+		r.maxSteal = r.StealPct
+	}
 	r.BusyPct = stats.Round(u.Busy, 1)
 	r.MHz = stats.Round(stats.Mean(mhzs), 0)
 	if len(coreSum) > 0 {
@@ -333,7 +347,7 @@ func RunSuite(ctx context.Context, o Options) *Result {
 	step := 250 * time.Millisecond
 	for _, w := range Workloads {
 		if ctx.Err() != nil {
-			return res
+			break
 		}
 		p("single-thread " + w.Name)
 		res.Single = append(res.Single, Exec(ctx, w, 1, o.SingleDur, step, false, nil))
@@ -343,13 +357,16 @@ func RunSuite(ctx context.Context, o Options) *Result {
 	var stealWeighted, stealSec float64
 	for _, w := range Workloads {
 		if ctx.Err() != nil {
-			return res
+			break
 		}
 		p("multi-thread " + w.Name + " ×" + itoa(th))
 		r := Exec(ctx, w, th, o.MultiDur, step, false, nil)
 		res.Multi = append(res.Multi, r)
 		if r.StealPct > res.StealPct {
 			res.StealPct = r.StealPct
+		}
+		if r.maxSteal > res.StealMax {
+			res.StealMax = r.maxSteal
 		}
 		if r.Seconds > 0 {
 			stealWeighted += r.StealPct * r.Seconds
@@ -362,10 +379,12 @@ func RunSuite(ctx context.Context, o Options) *Result {
 	}
 	res.ScoreSingle = Score(res.Single, false)
 	res.ScoreMulti = Score(res.Multi, false)
-	if res.ScoreSingle > 0 && th > 0 {
+	if res.ScoreSingle > 0 && res.ScoreMulti > 0 && th > 0 {
 		res.Scaling = stats.Round(res.ScoreMulti/(res.ScoreSingle*float64(th))*100, 1)
 	}
-	res.StealMax = res.StealPct
+	if res.StealPct > res.StealMax {
+		res.StealMax = res.StealPct
+	}
 	res.LoadMHz = stats.Round(stats.Mean(mhz), 0)
 	res.CoreFreqs, res.LoadStartMHz, res.LoadEndMHz = computeCoreFreqs(multiCoreSamples, 0, 0)
 	if o.SustainedDur > 0 && ctx.Err() == nil {
@@ -470,11 +489,9 @@ func computeCoreFreqs(samples [][]float64, firstN, lastN int) (freqs []CoreFreq,
 func RunSustained(ctx context.Context, d time.Duration, p func(string)) *Sustained {
 	w := Workloads[2]
 	th := runtime.NumCPU()
-	start := time.Now()
 	r := Exec(ctx, w, th, d, time.Second, true, func(s Sample) {
 		p("sustained ×" + itoa(th) + "  " + itoa(int(s.T)) + "/" + itoa(int(d.Seconds())) + "s  " + itoa(int(s.Rate)) + " ops/s  steal " + ftoa(s.StealPct) + "%")
 	})
-	_ = start
 	return Summarize(r)
 }
 
@@ -505,7 +522,11 @@ func Summarize(r Run) *Sustained {
 		s.DropPct = stats.Round((s.FirstRate-s.LastRate)/s.FirstRate*100, 1)
 	}
 	s.CV = stats.Round(stats.CV(all), 1)
-	s.StealAvg = stats.Round(stats.Mean(steal), 2)
+	if r.Seconds > 0 {
+		s.StealAvg = r.StealPct
+	} else {
+		s.StealAvg = stats.Round(stats.Mean(steal), 2)
+	}
 	_, s.StealMax = stats.MinMax(steal)
 	s.MHzFirst = stats.Round(stats.Mean(mf), 0)
 	s.MHzLast = stats.Round(stats.Mean(ml), 0)

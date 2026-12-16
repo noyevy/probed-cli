@@ -1,6 +1,9 @@
 package stats
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestPercentile(t *testing.T) {
 	xs := []float64{5, 1, 4, 2, 3}
@@ -19,6 +22,9 @@ func TestPercentile(t *testing.T) {
 	if Percentile(nil, 50) != 0 {
 		t.Fatal("empty")
 	}
+	if PercentileSorted([]float64{1, 2}, math.NaN()) != 0 {
+		t.Fatal("NaN percentile")
+	}
 }
 
 func TestMeanStdJitter(t *testing.T) {
@@ -31,5 +37,11 @@ func TestMeanStdJitter(t *testing.T) {
 	}
 	if Round(1.23456, 2) != 1.23 {
 		t.Fatal("round")
+	}
+	if v := Round(-0.0001, 2); v != 0 || math.Signbit(v) {
+		t.Fatalf("negative zero: %v", v)
+	}
+	if Round(math.NaN(), 2) != 0 || Round(math.Inf(1), 2) != 0 {
+		t.Fatal("NaN/Inf round")
 	}
 }

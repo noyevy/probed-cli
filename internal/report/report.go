@@ -57,15 +57,23 @@ func (r *Report) WriteJSON(w io.Writer) error {
 
 var order = map[string]int{"A+": 6, "A": 5, "B": 4, "C": 3, "D": 2, "F": 1}
 
-// Worst returns the lower of two grades.
+// Worst returns the lower of two known grades (ignoring empty or unknown values like "?").
 func Worst(a, b string) string {
-	if a == "" {
+	oa, oka := order[a]
+	ob, okb := order[b]
+	if !oka && !okb {
+		if a != "" {
+			return a
+		}
 		return b
 	}
-	if b == "" {
+	if !oka {
+		return b
+	}
+	if !okb {
 		return a
 	}
-	if order[a] <= order[b] {
+	if oa <= ob {
 		return a
 	}
 	return b
@@ -101,6 +109,10 @@ func GradeCPU(c *cpubench.Result) Badge {
 // GradeCPUFor grades CPU with bare-metal SMT-aware scaling thresholds when applicable.
 func GradeCPUFor(c *cpubench.Result, sys *sysinfo.Info) Badge {
 	b := Badge{Area: "CPU"}
+	if c == nil {
+		b.Grade, b.Summary = "?", "not measured"
+		return b
+	}
 	avg := c.StealAvg
 	peak := c.StealMax
 	g := "A"
@@ -196,9 +208,9 @@ func iopsGrade(iops float64, a, b, c, d float64) string {
 // A needs: 4K random read ≥ 50k IOPS, 4K random write ≥ 30k IOPS, seq write ≥ 100 MB/s, no cache cliff.
 func GradeDisk(d *disk.Result) Badge {
 	b := Badge{Area: "Disk"}
-	if d.Error != "" || d.RandRead == nil || d.RandWrite == nil {
+	if d == nil || d.Error != "" || d.RandRead == nil || d.RandWrite == nil {
 		b.Grade, b.Summary = "?", "not measured"
-		if d.Error != "" {
+		if d != nil && d.Error != "" {
 			b.Reasons = []string{d.Error}
 		}
 		return b
@@ -213,7 +225,10 @@ func GradeDisk(d *disk.Result) Badge {
 	}
 	g := Worst(rg, wg)
 	if d.SeqWrite != nil && d.SeqWrite.MBps < 100 {
-		sg := down(iopsGrade(d.SeqWrite.MBps, 1000, 400, 150, 50))
+		sg := "D"
+		if d.SeqWrite.MBps < 50 {
+			sg = "F"
+		}
 		g = Worst(g, sg)
 		b.Reasons = append(b.Reasons, fmt.Sprintf("seq write %.0f MB/s (≥100 MB/s expected) → %s", d.SeqWrite.MBps, sg))
 	}
@@ -243,6 +258,10 @@ func seqMB(d *disk.Result) float64 {
 // A needs: best download ≥ 900 Mbps, bufferbloat grade A, < 2% loss to every reachable mirror.
 func GradeNet(n *netbench.Result) Badge {
 	b := Badge{Area: "Net"}
+	if n == nil {
+		b.Grade, b.Summary = "?", "not measured"
+		return b
+	}
 	g := iopsGrade(n.BestDL, 900, 400, 100, 30)
 	switch {
 	case n.BestDL == 0:
@@ -287,6 +306,10 @@ func GradeNet(n *netbench.Result) Badge {
 // accounting for check coverage: failed/timed-out probes never produce a fake A 100/100.
 func GradeIP(ip *ipcheck.Result) Badge {
 	b := Badge{Area: "IP"}
+	if ip == nil {
+		b.Grade, b.Summary = "?", "not measured"
+		return b
+	}
 	answered, total, covPct, conf := ipcheck.Coverage(ip)
 	if conf == "insufficient" && (len(ip.Geo) > 0 || len(ip.Services) > 0 || ip.DNSBL != nil || ip.Score == 0) {
 		b.Grade = "?"
@@ -326,15 +349,17 @@ func GradeIP(ip *ipcheck.Result) Badge {
 	for _, p := range pens {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("−%d %s", p.Points, p.Text))
 	}
+	cappedByCoverage := false
 	if conf == "partial" {
 		if order[b.Grade] > order["C"] {
 			b.Grade = "C"
+			cappedByCoverage = true
 			b.Reasons = append(b.Reasons, fmt.Sprintf("partial coverage: %d/%d checks answered (%.0f%%) → capped at C", answered, total, covPct))
 		} else {
 			b.Reasons = append(b.Reasons, fmt.Sprintf("partial coverage: %d/%d checks answered (%.0f%%)", answered, total, covPct))
 		}
 	}
-	if b.Grade != "A" {
+	if b.Grade != "A" && (!cappedByCoverage || s < 90) {
 		b.Reasons = append(b.Reasons, fmt.Sprintf("score %d/100 (≥90 for A) → %s", s, b.Grade))
 	}
 	known := strings.Join(b.Reasons, "\n")
@@ -401,6 +426,10 @@ func (r *Report) Grade() {
 // A needs: steal max < 2%, CPU ops cv < 5%, packet loss < 1% to every target.
 func GradeLong(l *long.Result) Badge {
 	b := Badge{Area: "Long"}
+	if l == nil {
+		b.Grade, b.Summary = "?", "not measured"
+		return b
+	}
 	g := "A"
 	switch {
 	case l.StealMax >= 5:

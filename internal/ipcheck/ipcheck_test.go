@@ -304,3 +304,83 @@ func TestJetBrainsWeightAndFamilyDedup(t *testing.T) {
 		t.Fatalf("expected score 87, got %d (%v)", s, notes)
 	}
 }
+
+func TestSetProxySanitizesErrorAndValidatesScheme(t *testing.T) {
+	defer SetProxy("")
+	if err := SetProxy("http://user:topsecret@:bad"); err == nil {
+		t.Fatal("expected error for malformed proxy URL")
+	} else if strings.Contains(err.Error(), "topsecret") || strings.Contains(err.Error(), "user") {
+		t.Fatalf("proxy error leaked credentials: %v", err)
+	}
+	if err := SetProxy("ftp://127.0.0.1:21"); err == nil {
+		t.Fatal("expected error for unsupported scheme")
+	}
+	if err := SetProxy("socks5://127.0.0.1:1080"); err != nil {
+		t.Fatalf("valid socks5 proxy rejected: %v", err)
+	}
+}
+
+func TestMaskCoversAllFields(t *testing.T) {
+	r := &Result{
+		IPv4:      "203.0.113.65",
+		IPv6:      "2001:db8:1234:5678::1",
+		RDNS:      "h-203-000-113-065.2001-0db8-1234-5678-0000-0000-0000-0001.example.net",
+		Attention: []AttentionItem{{Service: "Test", Detail: "blocked 203.0.113.65 and 2001:DB8:1234:5678::1"}},
+		Notes:     []string{"origin 203.0.113.65"},
+		DTIH:      &DTIH{Error: "failed for 203.0.113.65"},
+		DPI:       &DPI{Probes: []DPIProbe{{Detail: "src 203.0.113.65"}}},
+	}
+	Mask(r)
+	for name, s := range map[string]string{
+		"attention": r.Attention[0].Detail,
+		"notes":     r.Notes[0],
+		"dtih":      r.DTIH.Error,
+		"dpi":       r.DPI.Probes[0].Detail,
+		"rdns":      r.RDNS,
+	} {
+		if strings.Contains(s, "113.65") || strings.Contains(s, "065") || strings.Contains(strings.ToLower(s), "5678") {
+			t.Errorf("%s leaked IP: %q", name, s)
+		}
+	}
+}
+
+func TestDualStackPenaltiesCoverageAndDNSBL(t *testing.T) {
+	if ClassifyAnswer("zen.spamhaus.org", []string{"127.0.0.1"}) != "ignore" {
+		t.Fatal("127.0.0.1 must be ignored")
+	}
+	r := &Result{
+		Country:   "DE",
+		DualStack: true,
+		Geo: []Geo{
+			{Source: "ipinfo.io", Country: "DE", CountryV6: "DE"},
+			{Source: "ip-api.com", Country: "DE"}, // v6 unqueried -> not counted as failure
+		},
+		Services: []Service{
+			{Name: "Netflix", Status: "ok", Region: "DE", StatusV6: "blocked"},
+			{Name: "Google", Status: "ok", Region: "DE", StatusV6: "ok", RegionV6: "RU"},
+			{Name: "JetBrains", Status: "ok", Region: "DE", StatusV6: "ok", RegionV6: "RU"}, // stale geo: 0 extra on v6-only
+			{Name: "Steam", Status: "ok", Region: "DE", StatusV6: "na"},
+		},
+	}
+	// IPv6-only Netflix block (−3) + IPv6-only Google mismatch (−1) + JetBrains v6 (0) = 96.
+	if s, notes := Score(r); s != 96 {
+		t.Fatalf("expected light IPv6-only penalties (-3 block, -1 mismatch) -> 96, got %d (%v)", s, notes)
+	}
+	ans, tot, _, conf := Coverage(r)
+	// Geo: ipinfo v4+v6 (2/2) + ip-api v4 only (1/1); Services: Netflix/Google/JetBrains v4+v6 (6/6) + Steam v4 only (1/1) = 10/10.
+	if ans != 10 || tot != 10 || conf != "high" {
+		t.Fatalf("expected 10/10 high coverage, got %d/%d %s", ans, tot, conf)
+	}
+	// Real v6 GeoIP error DOES count against coverage.
+	r.Geo[1].ErrorV6 = "timeout"
+	ans, tot, _, _ = Coverage(r)
+	if ans != 10 || tot != 11 {
+		t.Fatalf("expected 10/11 when v6 geo timed out, got %d/%d", ans, tot)
+	}
+	// DNSBL-only fallback with all errors -> 0/10 insufficient (no double-subtraction of refused)
+	rDNS := &Result{DNSBL: &DNSBL{Checked: 0, Errors: 10, Refused: []string{"zen.spamhaus.org"}}}
+	ans, tot, _, conf = Coverage(rDNS)
+	if ans != 0 || tot != 10 || conf != "insufficient" {
+		t.Fatalf("expected 0/10 insufficient for failed DNSBL, got %d/%d %s", ans, tot, conf)
+	}
+}

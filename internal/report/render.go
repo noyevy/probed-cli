@@ -102,7 +102,12 @@ func (t Table) Markdown(w io.Writer) {
 	if len(h) == 0 {
 		h = []string{"", ""}
 	}
-	esc := func(s string) string { return strings.ReplaceAll(stripANSI(s), "|", "\\|") }
+	esc := func(s string) string {
+		s = stripANSI(s)
+		s = strings.ReplaceAll(s, "\r", " ")
+		s = strings.ReplaceAll(s, "\n", " ")
+		return strings.ReplaceAll(s, "|", "\\|")
+	}
 	fmt.Fprintf(w, "| %s |\n", strings.Join(mapS(h, esc), " | "))
 	sep := make([]string, len(h))
 	for i := range sep {
@@ -135,22 +140,7 @@ func mapS(xs []string, f func(string) string) []string {
 }
 
 func stripANSI(s string) string {
-	var b strings.Builder
-	in := false
-	for _, r := range s {
-		if r == '\x1b' {
-			in = true
-			continue
-		}
-		if in {
-			if r == 'm' {
-				in = false
-			}
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
+	return ui.Strip(s)
 }
 
 func f0(v float64) string { return fmt.Sprintf("%.0f", v) }
@@ -405,38 +395,69 @@ func (r *Report) ipTables() []Table {
 		"IPv4", ip.IPv4, "IPv6", ip.IPv6, "ASN", asn, "rDNS", ip.RDNS, "Country", cc, "Flags", nz(flags, "none"),
 	))
 	g := Table{Title: "IP · geolocation databases", Headers: []string{"source", "country", "city", "asn", "type"}}
+	if ip.DualStack {
+		g.Headers = []string{"source", "v4", "v6", "city", "asn", "type"}
+	}
 	for _, x := range ip.Geo {
+		c4 := x.Country
 		if x.Error != "" {
-			g.Rows = append(g.Rows, []string{x.Source, ui.Dim(x.Error), "", "", ""})
-			continue
-		}
-		c := x.Country
-		if ip.Country != "" && c != "" && c != ip.Country {
-			c = ui.Yellow(c)
+			c4 = ui.Dim(x.Error)
+		} else if ip.Country != "" && c4 != "" && c4 != ip.Country {
+			c4 = ui.Yellow(c4)
 		}
 		a := ""
 		if x.ASN > 0 {
 			a = fmt.Sprintf("AS%d", x.ASN)
 		}
-		g.Rows = append(g.Rows, []string{x.Source, c, x.City, a, geoType(x)})
+		if ip.DualStack {
+			c6 := x.CountryV6
+			if x.ErrorV6 != "" {
+				c6 = ui.Dim(x.ErrorV6)
+			} else if ip.Country != "" && c6 != "" && c6 != ip.Country {
+				c6 = ui.Yellow(c6)
+			} else if c6 == "" {
+				c6 = ui.Dim("—")
+			}
+			g.Rows = append(g.Rows, []string{x.Source, c4, c6, x.City, a, geoType(x)})
+		} else {
+			if x.Error != "" {
+				g.Rows = append(g.Rows, []string{x.Source, c4, "", "", ""})
+				continue
+			}
+			g.Rows = append(g.Rows, []string{x.Source, c4, x.City, a, geoType(x)})
+		}
 	}
 	ts = append(ts, g)
-	s := Table{Title: "IP · how services see this IP", Headers: []string{"service", "status", "region", "detail"}}
-	for _, x := range ip.Services {
-		st := x.Status
+	fmtPlainStatus := func(st string) string {
 		switch st {
 		case "ok":
-			st = ui.Green("ok")
+			return ui.Green("ok")
 		case "error":
-			st = ui.Dim("error")
+			return ui.Dim("error")
+		case "", "na":
+			return ui.Dim("—")
 		default:
-			st = ui.Red(st)
+			return ui.Red(st)
 		}
-		reg := x.Region
+	}
+	fmtPlainReg := func(reg string) string {
 		if reg != "" && ip.Country != "" && !strings.EqualFold(reg, ip.Country) && len(reg) == 2 {
-			reg = ui.Yellow(reg)
+			return ui.Yellow(reg)
 		}
-		s.Rows = append(s.Rows, []string{x.Name, st, reg, x.Detail})
+		return reg
+	}
+	s := Table{Title: "IP · how services see this IP", Headers: []string{"service", "status", "region", "detail"}}
+	if ip.DualStack {
+		s.Headers = []string{"service", "v4", "v4 region", "v6", "v6 region", "detail"}
+	}
+	for _, x := range ip.Services {
+		st4 := fmtPlainStatus(x.Status)
+		reg4 := fmtPlainReg(x.Region)
+		if ip.DualStack {
+			s.Rows = append(s.Rows, []string{x.Name, st4, reg4, fmtPlainStatus(x.StatusV6), fmtPlainReg(x.RegionV6), x.Detail})
+		} else {
+			s.Rows = append(s.Rows, []string{x.Name, st4, reg4, x.Detail})
+		}
 	}
 	ts = append(ts, s)
 	if b := ip.DNSBL; b != nil {
@@ -449,7 +470,11 @@ func (r *Report) ipTables() []Table {
 			t.Rows = append(t.Rows, []string{z, h.Answer})
 		}
 		if len(t.Rows) == 0 {
-			t.Rows = [][]string{{ui.Green("clean"), "not listed"}}
+			if b.Checked > 0 {
+				t.Rows = [][]string{{ui.Green("clean"), "not listed"}}
+			} else {
+				t.Rows = [][]string{{ui.Dim("error"), fmt.Sprintf("%d lookup error(s)", b.Errors)}}
+			}
 		}
 		if len(b.Refused) > 0 {
 			t.Note = "refused by resolver (not counted): " + strings.Join(b.Refused, ", ")

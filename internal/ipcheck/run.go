@@ -95,7 +95,7 @@ func Run(ctx context.Context, o Options) *Result {
 			defer wg.Done()
 			c, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
-			dtihEntries, dtihErr = FetchDTIH(c)
+			dtihEntries, dtihErr = FetchDTIH(withStack(c, primaryStack))
 		}()
 	}
 
@@ -114,16 +114,26 @@ func Run(ctx context.Context, o Options) *Result {
 			c, cancel := context.WithTimeout(ctx, 12*time.Second)
 			defer cancel()
 			targetIP := r.IPv4
-			if primaryStack == "v6" {
+			if primaryStack == "v6" || targetIP == "" {
 				targetIP = r.IPv6
 			}
 			g := s.fn(withStack(c, primaryStack), targetIP)
 			if dualStack {
 				c6, cancel6 := context.WithTimeout(ctx, 10*time.Second)
-				g6 := s.fn(withStack(c6, "v6"), r.IPv6)
+				// Lookup-by-IP APIs (ipinfo.io, ip-api.com, ipquery.io, ifconfig.co, ipapi.is, …)
+				// often have no AAAA record on their API host, yet happily look up an IPv6
+				// address passed in the URL over primaryStack (IPv4). Only self-IP endpoints
+				// (Cloudflare trace) need the IPv6 transport itself.
+				stack6 := primaryStack
+				if s.selfOnly || r.IPv6 == "" {
+					stack6 = "v6"
+				}
+				g6 := s.fn(withStack(c6, stack6), r.IPv6)
 				cancel6()
-				g.CountryV6 = g6.Country
-				g.ErrorV6 = g6.Error
+				if !(g6.Error == "DNS: no such host" && g.Error == "") {
+					g.CountryV6 = g6.Country
+					g.ErrorV6 = g6.Error
+				}
 			}
 			mu.Lock()
 			r.Geo = append(r.Geo, g)
@@ -218,7 +228,7 @@ func Run(ctx context.Context, o Options) *Result {
 			var asnPfx []netip.Prefix
 			if r.ASN > 0 && ctx.Err() == nil {
 				c, cancel := context.WithTimeout(ctx, 6*time.Second)
-				asnPfx, _ = FetchASNPrefixes(c, r.ASN)
+				asnPfx, _ = FetchASNPrefixes(withStack(c, primaryStack), r.ASN)
 				cancel()
 			}
 			r.DTIH = EvaluateDTIH(dtihEntries, r.IPv4, r.IPv6, r.ASN, asnPfx)
@@ -238,7 +248,7 @@ func Run(ctx context.Context, o Options) *Result {
 	}
 	if reason != "" && ctx.Err() == nil {
 		p("DPI / censorship probes")
-		r.DPI = RunDPI(ctx, reason, o.Full)
+		r.DPI = RunDPI(withStack(ctx, primaryStack), reason, o.Full)
 	}
 
 	r.Score, r.Notes = Score(r)

@@ -2,6 +2,7 @@ package ipcheck
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -60,6 +61,9 @@ func ClassifyAnswer(zone string, addrs []string) string {
 		switch {
 		case strings.HasPrefix(a, "127.255.255."):
 			return "refused" // Spamhaus: public resolver / quota exceeded / typo
+		case a == "127.0.0.1":
+			// RFC 5782 reserves 127.0.0.1; valid DNSBL listings start at 127.0.0.2+.
+			continue
 		case strings.HasPrefix(a, "127."):
 			listed = true
 		}
@@ -70,7 +74,7 @@ func ClassifyAnswer(zone string, addrs []string) string {
 	return "ignore"
 }
 
-// CheckDNSBL looks the IPv4 up in all zones concurrently.
+// CheckDNSBL looks the IPv4 up in all zones with bounded concurrency.
 func CheckDNSBL(ctx context.Context, ip string, full bool) *DNSBL {
 	rev, ok := ReverseIPv4(ip)
 	if !ok {
@@ -80,6 +84,7 @@ func CheckDNSBL(ctx context.Context, ip string, full bool) *DNSBL {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	r := &net.Resolver{}
+	sem := make(chan struct{}, 8)
 	for _, z := range Zones {
 		if z.Full && !full {
 			continue
@@ -87,18 +92,21 @@ func CheckDNSBL(ctx context.Context, ip string, full bool) *DNSBL {
 		wg.Add(1)
 		go func(z Zone) {
 			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
 			c, cancel := context.WithTimeout(ctx, 4*time.Second)
 			defer cancel()
 			addrs, err := r.LookupHost(c, rev+"."+z.Name)
 			mu.Lock()
 			defer mu.Unlock()
-			out.Checked++
 			if err != nil {
 				var de *net.DNSError
-				if e, ok := err.(*net.DNSError); ok {
-					de = e
-				}
-				if de != nil && de.IsNotFound {
+				if errors.As(err, &de) && de.IsNotFound {
+					out.Checked++
 					return
 				}
 				out.Errors++
@@ -106,10 +114,12 @@ func CheckDNSBL(ctx context.Context, ip string, full bool) *DNSBL {
 			}
 			switch ClassifyAnswer(z.Name, addrs) {
 			case "listed":
+				out.Checked++
 				out.Listed = append(out.Listed, DNSBLHit{Zone: z.Name, Answer: strings.Join(addrs, ","), Major: z.Major})
 			case "refused":
 				out.Refused = append(out.Refused, z.Name)
-				out.Checked--
+			default:
+				out.Checked++
 			}
 		}(z)
 	}

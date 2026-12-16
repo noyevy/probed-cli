@@ -154,10 +154,6 @@ func PickSpeedTargets(sorted []Target, idle map[string]float64, full bool) (dl, 
 
 // LongTargets picks up to 4 smokeping targets: the nearest reachable one per region.
 func LongTargets(r *Result) []Target {
-	byID := map[string]Target{}
-	for _, t := range Mirrors {
-		byID[t.ID] = t
-	}
 	var out []Target
 	seen := map[string]bool{}
 	if r != nil {

@@ -677,6 +677,23 @@ func (r *Report) netBox(w int) string {
 		row = append(row, loss, dl, ul)
 		rows = append(rows, row)
 	}
+	// Preserve any speed-only targets whose ID wasn't present in Pings.
+	seenExtra := map[string]bool{}
+	for _, s := range n.Speeds {
+		x, ok := speeds[s.ID]
+		if !ok || seenExtra[s.ID] {
+			continue
+		}
+		seenExtra[s.ID] = true
+		cc := ui.Chip(fmt.Sprintf("%-2s", nz(strings.ReplaceAll(s.CC, "-", ""), "··")))
+		loc := ui.Text(s.City) + ui.Dim(" "+s.ID)
+		row := []string{cc, loc, ui.Dim("—"), ""}
+		if wide {
+			row = append(row, ui.Dim("—"))
+		}
+		row = append(row, ui.Dim("—"), x.dl, x.ul)
+		rows = append(rows, row)
+	}
 	body = append(body, rawGrid(hdr, rows, right, iw)...)
 	if len(notes) > 0 {
 		body = append(body, wrapDim("* "+strings.Join(notes, " · "), iw)...)
@@ -764,13 +781,17 @@ func (r *Report) ipBox(w int) string {
 	if grade == "?" {
 		body = metrics([]metric{{"Cleanliness", 0, "N/A", 1, fmt.Sprintf("insufficient data (%d/%d checks)", answered, total)}}, iw)
 	} else {
-		f := float64(ip.Score) / 100
+		sc, notes := ip.Score, ip.Notes
+		if len(ip.Geo) > 0 || ip.DNSBL != nil || len(ip.Services) > 0 {
+			sc, notes = ipcheck.Score(ip)
+		}
+		f := float64(sc) / 100
 		lv := ui.LevelOfGrade(grade)
 		hint := ""
-		if len(ip.Notes) > 0 {
-			hint = ip.Notes[0]
+		if len(notes) > 0 {
+			hint = notes[0]
 		}
-		body = metrics([]metric{{"Cleanliness", f, fmt.Sprintf("%d/100", ip.Score), lv, hint}}, iw)
+		body = metrics([]metric{{"Cleanliness", f, fmt.Sprintf("%d/100", sc), lv, hint}}, iw)
 	}
 	covLabel := ""
 	if total > 0 && (conf != "high" || answered < total) {
@@ -1002,7 +1023,11 @@ func (r *Report) ipBox(w int) string {
 	if b := ip.DNSBL; b != nil {
 		body = append(body, "", section("DNS blacklists"))
 		if len(b.Listed) == 0 {
-			body = append(body, ui.Icon(2)+" "+ui.Text(fmt.Sprintf("clean in all %d lists checked", b.Checked)))
+			if b.Checked > 0 {
+				body = append(body, ui.Icon(2)+" "+ui.Text(fmt.Sprintf("clean in all %d lists checked", b.Checked)))
+			} else {
+				body = append(body, ui.Dim(fmt.Sprintf("· unavailable (%d lookup errors)", b.Errors)))
+			}
 		}
 		for _, h := range b.Listed {
 			lv := 1
@@ -1107,7 +1132,7 @@ func fmtRegionBadge(status, region, ref string) string {
 }
 
 func fmtCDNCell(status, region, edge, detail, ref string) string {
-	if status == "" {
+	if status == "" || status == "na" {
 		return ui.Dim("—")
 	}
 	if status == "error" {

@@ -137,19 +137,13 @@ func Run(ctx context.Context, o Options) *Result {
 		wg.Add(1)
 		go func(t netbench.Target) {
 			defer wg.Done()
-			ip := t.Host
-			if a, err := net.DefaultResolver.LookupHost(ctx, t.Host); err == nil && len(a) > 0 {
-				ip = a[0]
-				for _, x := range a {
-					if net.ParseIP(x).To4() != nil {
-						ip = x
-						break
-					}
-				}
-			}
 			port := t.Port
 			if port == 0 {
 				port = 443
+			}
+			ip := t.Host
+			if resolved, err := netbench.ResolveReachable(ctx, t.Host, port); err == nil {
+				ip = resolved
 			}
 			addr := net.JoinHostPort(ip, strconv.Itoa(port))
 			tk := time.NewTicker(o.PingEvery)
@@ -195,9 +189,13 @@ func Run(ctx context.Context, o Options) *Result {
 		}
 		mu.Unlock()
 		p(msg)
-		select {
-		case <-ctx.Done():
-		case <-time.After(o.CPUEvery - o.CPUBurst):
+		if wait := o.CPUEvery - o.CPUBurst; wait > 0 {
+			tm := time.NewTimer(wait)
+			select {
+			case <-ctx.Done():
+				tm.Stop()
+			case <-tm.C:
+			}
 		}
 	}
 	wg.Wait()
@@ -283,10 +281,22 @@ func Analyze(res *Result, targets []netbench.Target, bucket time.Duration) {
 	}
 	for from := 0.0; from < res.Seconds; from += b {
 		to := from + b
-		iv := Interval{From: from, To: minf(to, res.Seconds)}
+		// Merge tiny trailing slivers (<2s) into the final bucket and include the
+		// upper boundary on the final bucket so samples rounding to res.Seconds aren't dropped.
+		isLast := to >= res.Seconds || res.Seconds-to < 2.0
+		if isLast {
+			to = res.Seconds
+		}
+		inBucket := func(t float64) bool {
+			if isLast {
+				return t >= from && t <= to
+			}
+			return t >= from && t < to
+		}
+		iv := Interval{From: from, To: to}
 		var r, s []float64
 		for _, c := range res.CPU {
-			if c.T >= from && c.T < to {
+			if inBucket(c.T) {
 				r = append(r, c.Rate)
 				s = append(s, c.Steal)
 			}
@@ -299,7 +309,7 @@ func Analyze(res *Result, targets []netbench.Target, bucket time.Duration) {
 			var ok []float64
 			sent, lost := 0, 0
 			for _, pt := range res.Pings[t.ID] {
-				if pt.T < from || pt.T >= to {
+				if !inBucket(pt.T) {
 					continue
 				}
 				sent++
@@ -320,6 +330,9 @@ func Analyze(res *Result, targets []netbench.Target, bucket time.Duration) {
 			iv.Targets = append(iv.Targets, it)
 		}
 		res.Intervals = append(res.Intervals, iv)
+		if isLast {
+			break
+		}
 	}
 }
 
@@ -327,13 +340,6 @@ func Analyze(res *Result, targets []netbench.Target, bucket time.Duration) {
 func SpikeThreshold(p50 float64) float64 {
 	a, b := 2*p50, p50+30
 	if a > b {
-		return a
-	}
-	return b
-}
-
-func minf(a, b float64) float64 {
-	if a < b {
 		return a
 	}
 	return b

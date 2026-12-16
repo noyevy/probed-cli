@@ -173,7 +173,7 @@ func svcChatGPT(ctx context.Context) Service {
 		switch {
 		case strings.Contains(low, "unsupported_country"):
 			sv.Status, sv.Detail = "unsupported", "unsupported country"
-		case strings.Contains(low, "vpn"):
+		case strings.Contains(low, "using a vpn") || strings.Contains(low, "vpn or proxy") || strings.Contains(low, "disable your vpn") || strings.Contains(low, "vpn_detected"):
 			sv.Status, sv.Detail = "blocked", "VPN/proxy detected"
 		}
 	}
@@ -468,12 +468,14 @@ func apiMarker(ctx context.Context, name, url, marker string) Service {
 	}
 	sv := Service{Name: name, Status: "ok", Ms: round1(r.Ms)}
 	switch {
-	case r.Status == 401 || r.Status == 200:
-		sv.Detail = fmt.Sprintf("reachable (HTTP %d)", r.Status)
 	case marker != "" && strings.Contains(r.Body, marker):
 		sv.Status, sv.Detail = "unsupported", marker
+	case r.Status == 401 || r.Status == 200:
+		sv.Detail = fmt.Sprintf("reachable (HTTP %d)", r.Status)
 	case r.Status == 403 || r.Status == 451:
 		sv.Status, sv.Detail = "blocked", fmt.Sprintf("HTTP %d", r.Status)
+	case r.Status == 429 || r.Status >= 500:
+		sv.Status, sv.Detail = "error", fmt.Sprintf("HTTP %d", r.Status)
 	default:
 		sv.Detail = fmt.Sprintf("HTTP %d", r.Status)
 	}
@@ -570,11 +572,16 @@ func svcSpotifySignup(ctx context.Context) Service {
 	if err != nil {
 		return errSvc("Spotify Signup", err)
 	}
+	if r.Status >= 400 {
+		return Service{Name: "Spotify Signup", Status: "error", Ms: round1(r.Ms), Detail: fmt.Sprintf("HTTP %d", r.Status)}
+	}
 	var v struct {
 		Status int  `json:"status"`
 		Launch bool `json:"is_country_launched"`
 	}
-	_ = json.Unmarshal([]byte(r.Body), &v)
+	if err := json.Unmarshal([]byte(r.Body), &v); err != nil {
+		return Service{Name: "Spotify Signup", Status: "error", Ms: round1(r.Ms), Detail: "invalid JSON"}
+	}
 	sv := Service{Name: "Spotify Signup", Status: "ok", Ms: round1(r.Ms), Detail: "allowed"}
 	if v.Status == 120 || v.Status == 320 || !v.Launch {
 		sv.Status, sv.Detail = "unsupported", "signup restricted"

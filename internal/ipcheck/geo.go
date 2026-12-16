@@ -11,26 +11,27 @@ import (
 
 // geoSource queries one geolocation database for ip ("" = the caller's own address).
 type geoSource struct {
-	name string
-	full bool // only in --full / --ip
-	fn   func(ctx context.Context, ip string) Geo
+	name     string
+	full     bool // only in --full / --ip
+	selfOnly bool // ignores ip param and relies on the connection's source IP (e.g. cloudflare trace)
+	fn       func(ctx context.Context, ip string) Geo
 }
 
 // GeoSources are free, keyless geolocation endpoints covering distinct upstream databases
 // (MaxMind, RIPE RDAP, IPinfo, Cloudflare, IP-API, IPWho, IPQuery, IP2Location, GeoJS,
 // country.is, ipapi.is) so reassigned or misclassified hosting IPs stand out immediately.
 var GeoSources = []geoSource{
-	{"ipinfo.io", false, geoIPInfo},
-	{"ip-api.com", false, geoIPAPI},
-	{"ipwho.is", false, geoIPWho},
-	{"ipquery.io", false, geoIPQuery},
-	{"maxmind (ifconfig.co)", false, geoIfconfig},
-	{"cloudflare", false, geoCloudflare},
-	{"ip2location.io", false, geoIP2Location},
-	{"geojs.io", false, geoGeoJS},
-	{"country.is", true, geoCountryIs},
-	{"ripe rdap", true, geoRIPE},
-	{"ipapi.is", true, geoIPAPIIs},
+	{"ipinfo.io", false, false, geoIPInfo},
+	{"ip-api.com", false, false, geoIPAPI},
+	{"ipwho.is", false, false, geoIPWho},
+	{"ipquery.io", false, false, geoIPQuery},
+	{"maxmind (ifconfig.co)", false, false, geoIfconfig},
+	{"cloudflare", false, true, geoCloudflare},
+	{"ip2location.io", false, false, geoIP2Location},
+	{"geojs.io", false, false, geoGeoJS},
+	{"country.is", true, false, geoCountryIs},
+	{"ripe rdap", true, false, geoRIPE},
+	{"ipapi.is", true, false, geoIPAPIIs},
 }
 
 func getJSON(ctx context.Context, url string, v any) error {
@@ -374,10 +375,15 @@ func nz(a, b string) string {
 // Quick is a fast single-source lookup of the public IP, used for the host card
 // at the top of the report (the full multi-database check runs later).
 func Quick(ctx context.Context) Geo {
-	c, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	if g := geoIPInfo(c, ""); g.Error == "" && g.IP != "" {
+	c1, cancel1 := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel1()
+	if g := geoIPInfo(c1, ""); g.Error == "" && g.IP != "" {
 		return g
 	}
-	return geoIPWho(c, "")
+	if ctx.Err() != nil {
+		return Geo{}
+	}
+	c2, cancel2 := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel2()
+	return geoIPWho(c2, "")
 }

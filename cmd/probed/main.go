@@ -55,7 +55,7 @@ func setupOutput(o *options) (out, *ui.Live) {
 	}
 	tty := ui.IsTTY(hf)
 	light := false
-	if o.theme == "auto" {
+	if o.theme == "auto" && !o.plain && o.color != "never" && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb" {
 		light = ui.DetectLight(tty)
 	}
 	ui.Setup(ui.Decide(ui.Options{ColorMode: o.color, Theme: o.theme, Plain: o.plain, TTY: tty, Light: light}))

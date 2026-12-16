@@ -86,8 +86,9 @@ type Result struct {
 	BloatGrade string  `json:"bufferbloat_grade,omitempty"`
 }
 
-// resolve returns the first IPv4 (or any) address of host.
-func resolve(ctx context.Context, host string) (string, error) {
+// ResolveReachable returns a reachable IP address for host:port, supporting
+// dual-stack, IPv4-only, and IPv6-only hosts via Go's Happy Eyeballs dialer.
+func ResolveReachable(ctx context.Context, host string, portNum int) (string, error) {
 	if ip := net.ParseIP(host); ip != nil {
 		return host, nil
 	}
@@ -97,15 +98,53 @@ func resolve(ctx context.Context, host string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if len(ips) == 0 {
+		return "", errors.New("no address")
+	}
+	var firstV4, firstV6 net.IP
 	for _, ip := range ips {
 		if ip.To4() != nil {
-			return ip.String(), nil
+			if firstV4 == nil {
+				firstV4 = ip
+			}
+		} else if firstV6 == nil {
+			firstV6 = ip
 		}
 	}
-	if len(ips) > 0 {
-		return ips[0].String(), nil
+	if firstV4 != nil && firstV6 == nil {
+		return firstV4.String(), nil
 	}
-	return "", errors.New("no address")
+	if firstV6 != nil && firstV4 == nil {
+		return firstV6.String(), nil
+	}
+	// Dual-stack DNS: probe with standard dialer (RFC 6555 Happy Eyeballs) so
+	// IPv6-only hosts fall back to AAAA immediately instead of failing on IPv4.
+	if portNum <= 0 {
+		portNum = 443
+	}
+	d := net.Dialer{Timeout: 2 * time.Second}
+	if conn, derr := d.DialContext(c, "tcp", net.JoinHostPort(host, strconv.Itoa(portNum))); derr == nil {
+		addr := conn.RemoteAddr()
+		conn.Close()
+		if ta, ok := addr.(*net.TCPAddr); ok && ta.IP != nil {
+			return ta.IP.String(), nil
+		}
+	}
+	return firstV4.String(), nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	tm := time.NewTimer(d)
+	defer tm.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-tm.C:
+		return true
+	}
 }
 
 // TCPPing measures one TCP handshake time.
@@ -124,7 +163,7 @@ func TCPPing(ctx context.Context, addr string, timeout time.Duration) (float64, 
 // PingTarget sends n probes spaced by gap.
 func PingTarget(ctx context.Context, t Target, n int, gap time.Duration, keep bool) Ping {
 	p := Ping{ID: t.ID, City: t.City, CC: t.CC, Region: t.Region, Host: t.Host}
-	ip, err := resolve(ctx, t.Host)
+	ip, err := ResolveReachable(ctx, t.Host, port(t))
 	if err != nil {
 		p.Error = "dns: " + err.Error()
 		p.Sent, p.LossPct = n, 100
@@ -134,8 +173,8 @@ func PingTarget(ctx context.Context, t Target, n int, gap time.Duration, keep bo
 	addr := net.JoinHostPort(ip, strconv.Itoa(port(t)))
 	var xs []float64
 	for i := 0; i < n && ctx.Err() == nil; i++ {
-		if i > 0 {
-			time.Sleep(gap)
+		if i > 0 && !sleepCtx(ctx, gap) {
+			break
 		}
 		p.Sent++
 		rtt, err := TCPPing(ctx, addr, 2*time.Second)
@@ -245,9 +284,12 @@ type SpeedOptions struct {
 type counter struct{ n atomic.Int64 }
 
 type countReader struct {
-	c    *counter
-	left int64
-	buf  []byte
+	c        *counter
+	warmed   *atomic.Bool
+	left     int64
+	sentPre  int64 // bytes counted before warmup finished
+	sentPost int64 // bytes counted after warmup finished
+	buf      []byte
 }
 
 func (r *countReader) Read(p []byte) (int, error) {
@@ -262,9 +304,16 @@ func (r *countReader) Read(p []byte) (int, error) {
 		copy(p[i:n], r.buf)
 	}
 	r.left -= int64(n)
+	if r.warmed != nil && r.warmed.Load() {
+		r.sentPost += int64(n)
+	} else {
+		r.sentPre += int64(n)
+	}
 	r.c.n.Add(int64(n))
 	return n, nil
 }
+
+func (r *countReader) sent() int64 { return r.sentPre + r.sentPost }
 
 // Run executes a download (url GET) or upload (url POST) test against t.
 func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
@@ -283,9 +332,24 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 	cl := client(o.Streams)
 	defer cl.Transport.(*http.Transport).CloseIdleConnections()
 	var cnt counter
+	var warmed atomic.Bool
+	var warmAdj atomic.Int64
 	var errMu sync.Mutex
 	var lastErr error
 	var okReq atomic.Int64
+	rollbackUpload := func(ul *countReader) {
+		if ul == nil {
+			return
+		}
+		if tot := ul.sent(); tot > 0 {
+			cnt.n.Add(-tot)
+			// If warmup already captured ul.sentPre inside warmBytes, subtract it
+			// from warmBytes too so (total - warmBytes) stays unbiased.
+			if warmed.Load() && ul.sentPre > 0 {
+				warmAdj.Add(ul.sentPre)
+			}
+		}
+	}
 	junk := make([]byte, 64<<10)
 	for i := range junk {
 		junk[i] = byte(i*7 + 13)
@@ -301,16 +365,20 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 			for ctx.Err() == nil && fails < 3 {
 				var req *http.Request
 				var err error
+				var ulBody *countReader
 				if upload {
-					// First POST per stream uses 4 MiB so 50–100 Mbps links complete
-					// a real HTTP 200 within warmup; steady-state POSTs use 25 MiB so
-					// 1–10 Gbps links don't lose throughput waiting on 200 OK RTTs.
+					// Progressive upload chunk: 512 KiB first so even 10–35 Mbps links
+					// complete a real HTTP 200 within a short quick run, then 4 MiB,
+					// then 25 MiB steady-state so 1–10 Gbps links don't stall on RTTs.
 					chunk := int64(25 << 20)
-					if reqs == 0 {
+					switch reqs {
+					case 0:
+						chunk = 512 << 10
+					case 1:
 						chunk = 4 << 20
 					}
-					body := &countReader{c: &cnt, left: chunk, buf: junk}
-					req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, body)
+					ulBody = &countReader{c: &cnt, warmed: &warmed, left: chunk, buf: junk}
+					req, err = http.NewRequestWithContext(ctx, http.MethodPost, url, ulBody)
 					if err == nil {
 						req.ContentLength = chunk
 						req.Header.Set("Content-Type", "application/octet-stream")
@@ -329,16 +397,18 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 				resp, err := cl.Do(req)
 				if err != nil {
 					if ctx.Err() == nil {
+						rollbackUpload(ulBody)
 						fails++
 						errMu.Lock()
 						lastErr = err
 						errMu.Unlock()
-						time.Sleep(200 * time.Millisecond)
+						sleepCtx(ctx, 200*time.Millisecond)
 					}
 					continue
 				}
 				if resp.StatusCode >= 400 {
 					resp.Body.Close()
+					rollbackUpload(ulBody)
 					fails++
 					errMu.Lock()
 					lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
@@ -368,7 +438,7 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 	if o.Probe {
 		go func() {
 			defer close(probeDone)
-			ip, err := resolve(ctx, t.Host)
+			ip, err := ResolveReachable(ctx, t.Host, port(t))
 			if err != nil {
 				return
 			}
@@ -385,8 +455,12 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 				if time.Since(start) < o.Warmup/2 {
 					continue
 				}
+				rtt, err := TCPPing(ctx, addr, 1500*time.Millisecond)
+				if ctx.Err() != nil {
+					return
+				}
 				probeSent++
-				if rtt, err := TCPPing(ctx, addr, 1500*time.Millisecond); err == nil {
+				if err == nil {
 					probes = append(probes, rtt)
 				}
 			}
@@ -395,11 +469,15 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 		close(probeDone)
 	}
 
+	type tickSample struct {
+		t     time.Time
+		bytes int64
+	}
 	t0 := time.Now()
 	var warmBytes int64 = -1
 	var warmAt time.Time
 	tk := time.NewTicker(250 * time.Millisecond)
-	var window []int64 // bytes per tick
+	ticks := []tickSample{{t: t0, bytes: 0}}
 	lastChange := t0
 	prev := int64(0)
 	end := time.After(o.Duration)
@@ -412,17 +490,30 @@ loop:
 			break loop
 		case now := <-tk.C:
 			cur := cnt.n.Load()
-			window = append(window, cur-prev)
+			if cur < 0 {
+				cur = 0
+			}
+			ticks = append(ticks, tickSample{t: now, bytes: cur})
 			if cur > prev {
 				lastChange = now
 			}
 			prev = cur
 			el := now.Sub(t0)
 			if warmBytes < 0 && el >= o.Warmup {
+				warmed.Store(true)
 				warmBytes, warmAt = cur, now
 			}
 			if o.Tick != nil {
-				o.Tick(float64(sum(window, 4))*8/1e6, el)
+				lo := len(ticks) - 5
+				if lo < 0 {
+					lo = 0
+				}
+				dt := now.Sub(ticks[lo].t).Seconds()
+				mbps := 0.0
+				if dt > 0 && cur > ticks[lo].bytes {
+					mbps = float64(cur-ticks[lo].bytes) * 8 / 1e6 / dt
+				}
+				o.Tick(mbps, el)
 			}
 			if o.MaxBytes > 0 && cur >= o.MaxBytes {
 				break loop
@@ -435,16 +526,26 @@ loop:
 	cancel()
 	wg.Wait()
 	<-probeDone
+	if total = cnt.n.Load(); total < 0 {
+		total = 0
+	}
 	s.Bytes = total
 	s.Seconds = stats.Round(fin.Sub(t0).Seconds(), 2)
 	// the server may stop serving early (rate limits): measure over the active window only
-	stopped := total > 0 && fin.Sub(lastChange) > time.Second
+	stopped := total > 0 && lastChange.After(t0) && fin.Sub(lastChange) > time.Second
 	stopAt := fin
 	if stopped {
 		stopAt = lastChange
 	}
-	if warmBytes >= 0 && total > warmBytes && stopAt.Sub(warmAt) > 500*time.Millisecond {
-		s.Mbps = stats.Round(float64(total-warmBytes)*8/1e6/stopAt.Sub(warmAt).Seconds(), 1)
+	effWarm := warmBytes
+	if effWarm >= 0 {
+		effWarm -= warmAdj.Load()
+		if effWarm < 0 {
+			effWarm = 0
+		}
+	}
+	if effWarm >= 0 && total > effWarm && stopAt.Sub(warmAt) > 500*time.Millisecond {
+		s.Mbps = stats.Round(float64(total-effWarm)*8/1e6/stopAt.Sub(warmAt).Seconds(), 1)
 	} else if stopAt.Sub(t0) > 0 {
 		s.Mbps = stats.Round(float64(total)*8/1e6/stopAt.Sub(t0).Seconds(), 1)
 	}
@@ -457,9 +558,13 @@ loop:
 		errMu.Unlock()
 		s.Note = why
 	}
-	for i := 0; i+4 <= len(window); i++ {
-		if v := float64(sum(window[i:i+4], 4)) * 8 / 1e6; v > s.PeakMbps {
-			s.PeakMbps = stats.Round(v, 1)
+	for i := 0; i+4 < len(ticks); i++ {
+		dt := ticks[i+4].t.Sub(ticks[i].t).Seconds()
+		db := ticks[i+4].bytes - ticks[i].bytes
+		if dt > 0 && db > 0 {
+			if v := float64(db) * 8 / 1e6 / dt; v > s.PeakMbps {
+				s.PeakMbps = stats.Round(v, 1)
+			}
 		}
 	}
 	if s.PeakMbps < s.Mbps { // very fast links hit the data cap before a full 1 s window
@@ -485,21 +590,6 @@ loop:
 		s.LoadLoss = stats.Round(float64(probeSent-len(probes))/float64(probeSent)*100, 1)
 	}
 	return s
-}
-
-// sum of the last k entries scaled to per-second (ticks are 250 ms).
-func sum(w []int64, k int) int64 {
-	if len(w) < k {
-		k = len(w)
-	}
-	var t int64
-	for _, v := range w[len(w)-k:] {
-		t += v
-	}
-	if k == 0 {
-		return 0
-	}
-	return t * 4 / int64(k)
 }
 
 func maxf(a, b float64) float64 {

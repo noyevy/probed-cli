@@ -116,10 +116,16 @@ func Brand(s string) string {
 // Bar renders a continuous telemetry gauge of w cells for frac ∈ [0,1];
 // filled segments use heavy "━" tinted along the health ramp and remaining track uses thin "─".
 func Bar(frac float64, w int) string {
+	if w <= 0 {
+		return ""
+	}
 	frac = clamp01(frac)
 	n := int(math.Round(frac * float64(w)))
 	if frac > 0 && n == 0 {
 		n = 1
+	}
+	if n > w {
+		n = w
 	}
 	if !Color {
 		return strings.Repeat("━", n) + strings.Repeat("─", w-n)
@@ -182,9 +188,15 @@ func Spark(xs []float64, max int, lowIsGood bool) string {
 	if max > 0 && len(xs) > max {
 		xs = resample(xs, max)
 	}
-	lo, hi := xs[0], xs[0]
+	lo, hi := math.Inf(1), math.Inf(-1)
 	for _, x := range xs {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			continue
+		}
 		lo, hi = math.Min(lo, x), math.Max(hi, x)
+	}
+	if math.IsInf(lo, 1) {
+		lo, hi = 0, 0
 	}
 	span := hi - lo
 	if lowIsGood {
@@ -194,8 +206,15 @@ func Spark(xs []float64, max int, lowIsGood bool) string {
 	var b strings.Builder
 	for _, v := range xs {
 		idx := len(sparkBars) / 2
-		if span > 0 {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			idx = 0
+		} else if span > 0 {
 			idx = int((v - lo) / span * float64(len(sparkBars)-1))
+		}
+		if idx < 0 {
+			idx = 0
+		} else if idx >= len(sparkBars) {
+			idx = len(sparkBars) - 1
 		}
 		ch := string(sparkBars[idx])
 		if !Color {
@@ -252,11 +271,11 @@ func resample(xs []float64, n int) []float64 {
 // Box draws a rounded box of total width w with the title embedded into the top
 // edge and an optional right-hand badge (e.g. a grade pill).
 func Box(title, badge string, body []string, w int) string {
+	if w < 14 {
+		w = 14
+	}
 	bd := lipgloss.RoundedBorder()
 	inner := w - 4
-	if inner < 10 {
-		inner = 10
-	}
 	bc := func(s string) string { return fg(CBorder, s) }
 	var out strings.Builder
 	// top: ╭─ Title ───────── badge ─╮
@@ -270,7 +289,12 @@ func Box(title, badge string, body []string, w int) string {
 	}
 	fill := w - 2 - 1 - VisibleLen(t) - VisibleLen(b) - 1
 	if fill < 1 {
-		t = Truncate(t, w-2-1-VisibleLen(b)-2)
+		avail := w - 2 - 1 - VisibleLen(b) - 2
+		if avail <= 0 {
+			t = ""
+		} else {
+			t = Truncate(t, avail)
+		}
 		fill = w - 2 - 1 - VisibleLen(t) - VisibleLen(b) - 1
 		if fill < 0 {
 			fill = 0

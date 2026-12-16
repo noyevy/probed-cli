@@ -96,27 +96,48 @@ func SanitizeProxy(raw string) string {
 	return raw
 }
 
+func closeClientIdle(c *http.Client) {
+	if c == nil {
+		return
+	}
+	if tr, ok := c.Transport.(*http.Transport); ok {
+		tr.CloseIdleConnections()
+	}
+}
+
 // SetProxy configures an optional HTTP/HTTPS/SOCKS5 proxy for IP Region probes.
 func SetProxy(raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		clientMu.Lock()
+		oldP, oldNR := clientProxy, clientProxyNR
 		clientProxy, clientProxyNR = nil, nil
 		clientMu.Unlock()
+		closeClientIdle(oldP)
+		closeClientIdle(oldNR)
 		return nil
 	}
-	if !strings.Contains(raw, "://") {
-		raw = "http://" + raw
+	norm := raw
+	if !strings.Contains(norm, "://") {
+		norm = "http://" + norm
 	}
-	u, err := url.Parse(raw)
+	u, err := url.Parse(norm)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("invalid proxy URL %q (example: http://127.0.0.1:8080 or socks5://127.0.0.1:1080)", raw)
+		return fmt.Errorf("invalid proxy URL %q (example: http://127.0.0.1:8080 or socks5://127.0.0.1:1080)", SanitizeProxy(raw))
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https", "socks5", "socks5h":
+	default:
+		return fmt.Errorf("unsupported proxy scheme %q (want http, https, or socks5)", u.Scheme)
 	}
 	pfn := http.ProxyURL(u)
 	clientMu.Lock()
+	oldP, oldNR := clientProxy, clientProxyNR
 	clientProxy = newClient("tcp", true, pfn)
 	clientProxyNR = newClient("tcp", false, pfn)
 	clientMu.Unlock()
+	closeClientIdle(oldP)
+	closeClientIdle(oldNR)
 	return nil
 }
 
@@ -152,7 +173,7 @@ func pickClient(ctx context.Context, o reqOpt) *http.Client {
 	return client4
 }
 
-func fetch(ctx context.Context, rawURL string, o reqOpt) (*resp, error) {
+func doRequest(ctx context.Context, rawURL string, o reqOpt) (*http.Response, time.Time, error) {
 	m := o.method
 	if m == "" {
 		m = http.MethodGet
@@ -163,7 +184,7 @@ func fetch(ctx context.Context, rawURL string, o reqOpt) (*resp, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, m, rawURL, body)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 	if o.browser {
 		req.Header.Set("User-Agent", BrowserUA)
@@ -179,6 +200,11 @@ func fetch(ctx context.Context, rawURL string, o reqOpt) (*resp, error) {
 	c := pickClient(ctx, o)
 	t := time.Now()
 	r, err := c.Do(req)
+	return r, t, err
+}
+
+func fetch(ctx context.Context, rawURL string, o reqOpt) (*resp, error) {
+	r, t, err := doRequest(ctx, rawURL, o)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +213,10 @@ func fetch(ctx context.Context, rawURL string, o reqOpt) (*resp, error) {
 	if lim == 0 {
 		lim = 2 << 20
 	}
-	b, _ := io.ReadAll(io.LimitReader(r.Body, lim))
+	b, err := io.ReadAll(io.LimitReader(r.Body, lim))
+	if err != nil {
+		return nil, err
+	}
 	return &resp{
 		Status: r.StatusCode,
 		Body:   string(b),

@@ -108,3 +108,25 @@ func TestUploadCompletesOnModerateLink(t *testing.T) {
 		t.Fatalf("expected clean upload speed, got err=%q mbps=%.1f", s.Error, s.Mbps)
 	}
 }
+
+func TestUploadRollbackOnHTTP429(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		buf := make([]byte, 64<<10)
+		for {
+			if _, err := r.Body.Read(buf); err != nil {
+				break
+			}
+		}
+		http.Error(w, "rate limited", http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	u, _ := url.Parse(srv.URL)
+	host, portStr, _ := strings.Cut(u.Host, ":")
+	port, _ := strconv.Atoi(portStr)
+	target := Target{ID: "ul-429", Loc: "TST", City: "Test", CC: "DE", Region: "EU", Host: host, Port: port, UL: srv.URL}
+
+	s := Run(context.Background(), target, true, SpeedOptions{Streams: 2, Duration: 1500 * 1e6, Warmup: 200 * 1e6, MaxBytes: 64 << 20})
+	if s.Error == "" || s.Bytes != 0 || s.Mbps != 0 {
+		t.Fatalf("expected rolled-back error on HTTP 429, got err=%q bytes=%d mbps=%.1f", s.Error, s.Bytes, s.Mbps)
+	}
+}

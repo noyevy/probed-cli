@@ -48,17 +48,38 @@ type Usage struct {
 	OK                  bool
 }
 
+func subU64(b, a uint64) uint64 {
+	if b <= a {
+		return 0
+	}
+	return b - a
+}
+
 // Delta computes steal/busy/iowait percentages between a and b.
+// Uses saturating subtraction because Linux /proc/stat idle/iowait counters
+// can occasionally dip by a tick under NO_HZ.
 func Delta(a, b CPUTimes) Usage {
-	if !a.OK || !b.OK || b.Total() <= a.Total() {
+	if !a.OK || !b.OK {
 		return Usage{}
 	}
-	dt := float64(b.Total() - a.Total())
-	idle := float64((b.Idle - a.Idle) + (b.IOWait - a.IOWait))
+	dUser := subU64(b.User, a.User)
+	dNice := subU64(b.Nice, a.Nice)
+	dSys := subU64(b.System, a.System)
+	dIdle := subU64(b.Idle, a.Idle)
+	dIOWait := subU64(b.IOWait, a.IOWait)
+	dIRQ := subU64(b.IRQ, a.IRQ)
+	dSoftIRQ := subU64(b.SoftIRQ, a.SoftIRQ)
+	dSteal := subU64(b.Steal, a.Steal)
+	tot := dUser + dNice + dSys + dIdle + dIOWait + dIRQ + dSoftIRQ + dSteal
+	if tot == 0 {
+		return Usage{}
+	}
+	dt := float64(tot)
+	busy := float64(dUser + dNice + dSys + dIRQ + dSoftIRQ)
 	return Usage{
-		Steal:  float64(b.Steal-a.Steal) / dt * 100,
-		Busy:   (dt - idle - float64(b.Steal-a.Steal)) / dt * 100,
-		IOWait: float64(b.IOWait-a.IOWait) / dt * 100,
+		Steal:  float64(dSteal) / dt * 100,
+		Busy:   busy / dt * 100,
+		IOWait: float64(dIOWait) / dt * 100,
 		OK:     true,
 	}
 }

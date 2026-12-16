@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -42,14 +43,27 @@ func parseArgs(args []string) (*options, error) {
 	durSet := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
+		if a == "--" {
+			if i+1 < len(args) {
+				return nil, fmt.Errorf("unexpected argument %q (see --help)", args[i+1])
+			}
+			break
+		}
 		name, val, hasVal := strings.Cut(a, "=")
-		if !strings.HasPrefix(name, "-") {
+		if !strings.HasPrefix(name, "-") || name == "-" || strings.HasPrefix(name, "---") {
 			return nil, fmt.Errorf("unexpected argument %q (see --help)", a)
 		}
-		name = strings.TrimLeft(name, "-")
+		if strings.HasPrefix(name, "--") {
+			name = name[2:]
+		} else {
+			name = name[1:]
+		}
 		// value for flags that require one
 		need := func() (string, error) {
 			if hasVal {
+				if val == "" {
+					return "", fmt.Errorf("--%s needs a non-empty value", name)
+				}
 				return val, nil
 			}
 			if i+1 < len(args) {
@@ -57,6 +71,20 @@ func parseArgs(args []string) (*options, error) {
 				return args[i], nil
 			}
 			return "", fmt.Errorf("--%s needs a value", name)
+		}
+		// parse optional =true/=false on boolean flags
+		boolVal := func() (bool, error) {
+			if !hasVal {
+				return true, nil
+			}
+			switch strings.ToLower(strings.TrimSpace(val)) {
+			case "true", "1", "yes", "on":
+				return true, nil
+			case "false", "0", "no", "off":
+				return false, nil
+			default:
+				return false, fmt.Errorf("--%s: invalid boolean value %q", name, val)
+			}
 		}
 		// optional value: next arg if it is "-" or does not look like a flag
 		opt := func() string {
@@ -139,9 +167,21 @@ func parseArgs(args []string) (*options, error) {
 		case "md", "markdown":
 			o.mdOut = opt()
 		case "plain":
-			o.plain = true
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.plain = v
 		case "no-color", "nocolor":
-			o.color = "never"
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			if v {
+				o.color = "never"
+			} else {
+				o.color = "auto"
+			}
 		case "color", "colour":
 			v := "always"
 			if hasVal {
@@ -171,9 +211,17 @@ func parseArgs(args []string) (*options, error) {
 			}
 			o.render = v
 		case "version", "V":
-			o.version = true
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.version = v
 		case "help", "h":
-			o.help = true
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.help = v
 		case "dir":
 			v, err := need()
 			if err != nil {
@@ -181,15 +229,43 @@ func parseArgs(args []string) (*options, error) {
 			}
 			o.dir = v
 		case "dpi":
-			o.dpi = "on"
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			if v {
+				o.dpi = "on"
+			} else {
+				o.dpi = "off"
+			}
 		case "no-dpi":
-			o.dpi = "off"
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			if v {
+				o.dpi = "off"
+			} else {
+				o.dpi = "on"
+			}
 		case "hide-ip":
-			o.hideIP = true
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.hideIP = v
 		case "show-ip":
-			o.hideIP = false
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.hideIP = !v
 		case "verbose", "v":
-			o.verbose = true
+			v, err := boolVal()
+			if err != nil {
+				return nil, err
+			}
+			o.verbose = v
 		default:
 			return nil, fmt.Errorf("unknown flag --%s (see --help)", name)
 		}
@@ -215,11 +291,12 @@ func parseArgs(args []string) (*options, error) {
 // parseDuration accepts Go durations plus "2h30m", "90" (seconds) and "1d".
 func parseDuration(s string) (time.Duration, error) {
 	s = strings.TrimSpace(strings.ToLower(s))
-	if strings.HasSuffix(s, "d") {
-		var n int
-		if _, err := fmt.Sscanf(s, "%dd", &n); err == nil && n > 0 {
+	const maxDays = 3650 // 10 years, safely below time.Duration int64 overflow
+	if strings.HasSuffix(s, "d") && len(s) > 1 {
+		if n, err := strconv.Atoi(s[:len(s)-1]); err == nil && n > 0 && n <= maxDays {
 			return time.Duration(n) * 24 * time.Hour, nil
 		}
+		return 0, fmt.Errorf("bad --duration %q (examples: 10m, 2h, 90s)", s)
 	}
 	if d, err := time.ParseDuration(s); err == nil {
 		if d < 10*time.Second {
@@ -227,8 +304,7 @@ func parseDuration(s string) (time.Duration, error) {
 		}
 		return d, nil
 	}
-	var n int
-	if _, err := fmt.Sscanf(s, "%d", &n); err == nil && fmt.Sprint(n) == s && n >= 10 {
+	if n, err := strconv.Atoi(s); err == nil && n >= 10 && n <= maxDays*86400 {
 		return time.Duration(n) * time.Second, nil
 	}
 	return 0, fmt.Errorf("bad --duration %q (examples: 10m, 2h, 90s)", s)

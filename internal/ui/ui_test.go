@@ -2,7 +2,9 @@ package ui
 
 import (
 	"bytes"
+	"math"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -192,4 +194,27 @@ func TestLiveLine(t *testing.T) {
 	if n := VisibleLen(l.Line(3, 30)); n > 30 {
 		t.Errorf("narrow line %d cols", n)
 	}
+}
+
+func TestWidgetsEdgeCasesAndLiveConcurrentDone(t *testing.T) {
+	Setup(Resolved{})
+	if Bar(0.5, 0) != "" || Bar(math.NaN(), 5) == "" {
+		t.Fatal("Bar edge case")
+	}
+	_ = Spark([]float64{math.NaN(), math.Inf(1), 10, 20}, 8, true)
+	_ = Box("Very Long Title That Overflows", "BADGE", []string{"body"}, 4)
+
+	var b bytes.Buffer
+	l := NewLive(&b, true, false)
+	l.Phase("cpu", "working")
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			l.Restore()
+			l.Done()
+		}()
+	}
+	wg.Wait()
 }

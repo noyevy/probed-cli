@@ -22,6 +22,7 @@ type Live struct {
 	steps    []string
 	done     map[string]bool
 	stop     chan struct{}
+	stopOnce sync.Once
 	finished chan struct{}
 	shown    bool
 	width    func() int
@@ -168,13 +169,9 @@ func (l *Live) Print(w io.Writer, s string) {
 	io.WriteString(w, s)
 }
 
-// Done stops the status line.
+// Done stops the status line (safe to call concurrently or multiple times).
 func (l *Live) Done() {
-	select {
-	case <-l.stop:
-	default:
-		close(l.stop)
-	}
+	l.stopOnce.Do(func() { close(l.stop) })
 	<-l.finished
 	l.mu.Lock()
 	l.clear()
@@ -184,7 +181,10 @@ func (l *Live) Done() {
 
 // Restore clears the line (used from signal handler).
 func (l *Live) Restore() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.tty {
 		fmt.Fprint(l.w, "\r\x1b[2K\x1b[0m")
+		l.shown = false
 	}
 }

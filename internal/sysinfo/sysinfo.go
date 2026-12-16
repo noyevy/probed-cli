@@ -138,26 +138,30 @@ func ParseCPUInfo(s string) (model string, cores, sockets int, mhz float64, flag
 	return
 }
 
-// ParseCPUInfoMHzPerCore extracts per-logical-CPU MHz values from /proc/cpuinfo.
+// ParseCPUInfoMHzPerCore extracts per-logical-CPU MHz values from /proc/cpuinfo
+// without large buffer allocations (called every 250ms during CPU stress).
 func ParseCPUInfoMHzPerCore(s string) []float64 {
 	var out []float64
 	proc := -1
-	sc := bufio.NewScanner(strings.NewReader(s))
-	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	for sc.Scan() {
-		k, v, ok := strings.Cut(sc.Text(), ":")
+	for len(s) > 0 {
+		line, rest, found := strings.Cut(s, "\n")
+		if found {
+			s = rest
+		} else {
+			s = ""
+		}
+		k, v, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
 		k = strings.TrimSpace(k)
-		v = strings.TrimSpace(v)
 		switch k {
 		case "processor":
-			if n, err := strconv.Atoi(v); err == nil && n >= 0 && n < 4096 {
+			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n >= 0 && n < 4096 {
 				proc = n
 			}
 		case "cpu MHz":
-			if f, err := strconv.ParseFloat(v, 64); err == nil && f > 0 {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil && f > 0 {
 				idx := proc
 				if idx < 0 {
 					idx = len(out)
@@ -245,7 +249,7 @@ func DetectVirt(v VirtInput) (string, string) {
 	dmi := strings.ToLower(strings.Join([]string{v.SysVendor, v.ProductName, v.BoardVendor, v.BiosVendor}, " "))
 	detail := strings.TrimSpace(strings.Join(nonEmpty(v.SysVendor, v.ProductName), " "))
 	switch {
-	case strings.Contains(dmi, "kvm"), strings.Contains(dmi, "qemu"), strings.Contains(dmi, "bochs"), strings.Contains(dmi, "openstack"), strings.Contains(dmi, "nutanix"), strings.Contains(dmi, "red hat"), strings.Contains(dmi, "proxmox"), strings.Contains(dmi, "digitalocean"), strings.Contains(dmi, "hetzner"), strings.Contains(dmi, "vultr"), strings.Contains(dmi, "linode"), strings.Contains(dmi, "akamai"), strings.Contains(dmi, "google compute"), strings.Contains(dmi, "ovh"), strings.Contains(dmi, "scaleway"), strings.Contains(dmi, "oracle"):
+	case strings.Contains(dmi, "kvm"), strings.Contains(dmi, "qemu"), strings.Contains(dmi, "bochs"), strings.Contains(dmi, "openstack"), strings.Contains(dmi, "nutanix"), strings.Contains(dmi, "proxmox"), strings.Contains(dmi, "google compute"):
 		return "KVM", detail
 	case strings.Contains(dmi, "amazon ec2"):
 		return "KVM", "AWS Nitro " + detail
@@ -253,7 +257,7 @@ func DetectVirt(v VirtInput) (string, string) {
 		return "VMware", detail
 	case strings.Contains(dmi, "virtualbox"), strings.Contains(dmi, "innotek"):
 		return "VirtualBox", detail
-	case strings.Contains(dmi, "microsoft"):
+	case strings.Contains(dmi, "hyper-v") || (strings.Contains(dmi, "microsoft") && (v.HypervisorFlag || strings.Contains(dmi, "virtual"))):
 		return "Hyper-V", detail
 	case strings.Contains(dmi, "xen"), v.HypervisorType == "xen", v.HasXenCaps:
 		return "Xen", detail
@@ -261,6 +265,8 @@ func DetectVirt(v VirtInput) (string, string) {
 		return "Parallels", detail
 	case strings.Contains(dmi, "apple virtualization"):
 		return "Apple VZ", detail
+	case v.HypervisorFlag && (strings.Contains(dmi, "red hat") || strings.Contains(dmi, "digitalocean") || strings.Contains(dmi, "hetzner") || strings.Contains(dmi, "vultr") || strings.Contains(dmi, "linode") || strings.Contains(dmi, "akamai") || strings.Contains(dmi, "ovh") || strings.Contains(dmi, "scaleway") || strings.Contains(dmi, "oracle")):
+		return "KVM", detail
 	}
 	if v.HypervisorFlag {
 		return "VM", strings.TrimSpace("hypervisor flag " + detail)

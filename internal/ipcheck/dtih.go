@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/netip"
 	"sort"
 	"strings"
@@ -59,8 +60,12 @@ func parseNetPrefix(s string) (netip.Prefix, bool) {
 
 // ParseDTIHFeed parses the Kinetio DTIH public JSON feed.
 func ParseDTIHFeed(b []byte) ([]dtihEntry, error) {
+	return decodeDTIHFeed(strings.NewReader(string(b)))
+}
+
+func decodeDTIHFeed(r io.Reader) ([]dtihEntry, error) {
 	var doc dtihRawDoc
-	if err := json.Unmarshal(b, &doc); err != nil {
+	if err := json.NewDecoder(r).Decode(&doc); err != nil {
 		return nil, fmt.Errorf("parse dtih: %w", err)
 	}
 	if doc.Entries == nil {
@@ -93,16 +98,18 @@ func ParseDTIHFeed(b []byte) ([]dtihEntry, error) {
 	return out, nil
 }
 
-// FetchDTIH downloads and parses the Kinetio DTIH public feed.
+// FetchDTIH downloads and streams-parses the Kinetio DTIH public feed without buffering
+// multiple full copies in RAM (keeps memory usage low on 256–512 MiB VPSes).
 func FetchDTIH(ctx context.Context) ([]dtihEntry, error) {
-	r, err := fetch(ctx, dtihFeedURL, reqOpt{limit: 32 << 20})
+	r, _, err := doRequest(ctx, dtihFeedURL, reqOpt{})
 	if err != nil {
 		return nil, err
 	}
-	if r.Status >= 400 {
-		return nil, fmt.Errorf("HTTP %d", r.Status)
+	defer r.Body.Close()
+	if r.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d", r.StatusCode)
 	}
-	return ParseDTIHFeed([]byte(r.Body))
+	return decodeDTIHFeed(io.LimitReader(r.Body, 32<<20))
 }
 
 // FetchASNPrefixes fetches announced IP prefixes for an ASN from RIPEstat.
@@ -110,12 +117,13 @@ func FetchASNPrefixes(ctx context.Context, asn int) ([]netip.Prefix, error) {
 	if asn <= 0 {
 		return nil, nil
 	}
-	r, err := fetch(ctx, fmt.Sprintf(ripePrefixesURL, asn), reqOpt{limit: 8 << 20})
+	r, _, err := doRequest(ctx, fmt.Sprintf(ripePrefixesURL, asn), reqOpt{})
 	if err != nil {
 		return nil, err
 	}
-	if r.Status >= 400 {
-		return nil, fmt.Errorf("HTTP %d", r.Status)
+	defer r.Body.Close()
+	if r.StatusCode >= 400 {
+		return nil, fmt.Errorf("HTTP %d", r.StatusCode)
 	}
 	var doc struct {
 		Data struct {
@@ -124,7 +132,7 @@ func FetchASNPrefixes(ctx context.Context, asn int) ([]netip.Prefix, error) {
 			} `json:"prefixes"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal([]byte(r.Body), &doc); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&doc); err != nil {
 		return nil, err
 	}
 	seen := make(map[netip.Prefix]struct{}, len(doc.Data.Prefixes))
