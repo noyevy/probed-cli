@@ -264,7 +264,10 @@ func svcSpotify(ctx context.Context) Service {
 	return sv
 }
 
-var reReddit = regexp.MustCompile(`country code: ([A-Z]{2})`)
+var (
+	reReddit    = regexp.MustCompile(`country code: ([A-Z]{2})`)
+	reRedditGeo = regexp.MustCompile(`"(?i:country(?:_?code))"\s*:\s*"([A-Z]{2})"`)
+)
 
 func svcReddit(ctx context.Context) Service {
 	r, err := fetch(ctx, "https://www.reddit.com/api/v1/not-found", reqOpt{browser: true})
@@ -273,6 +276,19 @@ func svcReddit(ctx context.Context) Service {
 	}
 	sv := okRegion("Reddit", regionFrom(reReddit, r.Body), r)
 	if r.Status == 403 {
+		// Reddit's /api/v1/* WAF often returns 403 even when the main site is reachable
+		// in guest mode; verify https://www.reddit.com before marking the IP blocked.
+		if r2, err2 := fetch(ctx, "https://www.reddit.com", reqOpt{browser: true, limit: 128 << 10}); err2 == nil && r2.Status < 400 {
+			reg := regionFrom(reReddit, r2.Body)
+			if reg == "" {
+				reg = regionFrom(reRedditGeo, r2.Body)
+			}
+			sv = okRegion("Reddit", reg, r2)
+			if sv.Region == "" {
+				sv.Detail = "reachable (guest ok)"
+			}
+			return sv
+		}
 		sv.Status, sv.Detail = "blocked", "HTTP 403 (network blocked)"
 	}
 	if sv.Region == "" && sv.Status == "ok" {
