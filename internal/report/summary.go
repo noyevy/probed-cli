@@ -179,7 +179,14 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 		if s := x.Sustained; s != nil {
 			switch {
 			case s.DropPct < 3:
-				pro(5, "Stable under %.0f s of full load (−%.1f%%)", s.Seconds, s.DropPct)
+				switch {
+				case s.DropPct < -0.05:
+					pro(5, "Stable under %.0f s of full load (+%.1f%%)", s.Seconds, -s.DropPct)
+				case s.DropPct > 0.05:
+					pro(5, "Stable under %.0f s of full load (−%.1f%%)", s.Seconds, s.DropPct)
+				default:
+					pro(5, "Stable under %.0f s of full load (0.0%%)", s.Seconds)
+				}
 			case s.DropPct >= 12:
 				con(9, "Throttles under sustained load (−%.0f%%)", s.DropPct)
 			}

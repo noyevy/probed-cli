@@ -284,8 +284,10 @@ type SpeedOptions struct {
 type counter struct{ n atomic.Int64 }
 
 type countReader struct {
+	mu       sync.Mutex
 	c        *counter
 	warmed   *atomic.Bool
+	aborted  bool
 	left     int64
 	sentPre  int64 // bytes counted before warmup finished
 	sentPost int64 // bytes counted after warmup finished
@@ -293,6 +295,11 @@ type countReader struct {
 }
 
 func (r *countReader) Read(p []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.aborted {
+		return 0, io.ErrClosedPipe
+	}
 	if r.left <= 0 {
 		return 0, io.EOF
 	}
@@ -313,7 +320,16 @@ func (r *countReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (r *countReader) sent() int64 { return r.sentPre + r.sentPost }
+// abort stops further reads/counting and returns (sentPre, sentPost) safely
+// even if http.Transport's writeLoop goroutine is still reading the request body.
+func (r *countReader) abort() (pre, post int64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.aborted = true
+	pre, post = r.sentPre, r.sentPost
+	r.sentPre, r.sentPost = 0, 0
+	return pre, post
+}
 
 // Run executes a download (url GET) or upload (url POST) test against t.
 func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
@@ -341,12 +357,13 @@ func Run(ctx context.Context, t Target, upload bool, o SpeedOptions) Speed {
 		if ul == nil {
 			return
 		}
-		if tot := ul.sent(); tot > 0 {
+		pre, post := ul.abort()
+		if tot := pre + post; tot > 0 {
 			cnt.n.Add(-tot)
-			// If warmup already captured ul.sentPre inside warmBytes, subtract it
+			// If warmup already captured pre inside warmBytes, subtract it
 			// from warmBytes too so (total - warmBytes) stays unbiased.
-			if warmed.Load() && ul.sentPre > 0 {
-				warmAdj.Add(ul.sentPre)
+			if warmed.Load() && pre > 0 {
+				warmAdj.Add(pre)
 			}
 		}
 	}
