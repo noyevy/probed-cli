@@ -227,8 +227,11 @@ func onCPU(order []int, i int, f func()) {
 		defer close(done)
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		if i < len(order) && pinThread(order[i]) {
-			defer unpinThread(allowedCPUs())
+		if i < len(order) {
+			prev := allowedCPUs()
+			if pinThread(order[i]) {
+				defer unpinThread(prev)
+			}
 		}
 		f()
 	}()
