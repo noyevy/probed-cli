@@ -44,8 +44,8 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'rm -rf "$tmp"; exit 130' INT TERM HUP
 
 fetch() {
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 2 "$1" -o "$2"
-  elif command -v wget >/dev/null 2>&1; then wget -qO "$2" "$1"
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 --retry-delay 1 "$1" -o "$2"
+  elif command -v wget >/dev/null 2>&1; then wget -q --timeout=15 --tries=3 -O "$2" "$1"
   else say "curl or wget is required"; exit 1; fi
 }
 

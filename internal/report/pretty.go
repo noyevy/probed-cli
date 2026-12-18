@@ -368,8 +368,10 @@ func (r *Report) cpuBox(w int, verbose bool) string {
 			drop = 0
 		}
 		f := 1 - linFrac(drop, 0, 25)
-		val := fmt.Sprintf("−%.1f%%", drop)
-		if drop < 0 {
+		val := "0.0%"
+		if drop > 0 {
+			val = fmt.Sprintf("−%.1f%%", drop)
+		} else if drop < 0 {
 			val = fmt.Sprintf("+%.1f%%", -drop)
 		}
 		mt = append(mt, metric{"Sustained", f, val, ui.LevelOf(f), fmt.Sprintf("%.0fs ", s.Seconds) + ui.SparkGradient(rates(s.Samples), 22)})
