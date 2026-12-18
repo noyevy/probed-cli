@@ -26,9 +26,10 @@ type options struct {
 	proxy    string // optional HTTP/HTTPS/SOCKS5 proxy URL
 	hideIP   bool
 	verbose  bool // full grade breakdown in the verdict
+	memPct   int  // --mem-max-pct: touch-test cap in % of available RAM (0 = profile default, -1 = skip)
 }
 
-var sections = []string{"cpu", "disk", "net", "ip"}
+var sections = []string{"cpu", "mem", "disk", "net", "ip"}
 
 func parseArgs(args []string) (*options, error) {
 	o := &options{profile: "quick", dpi: "auto", ipVer: "auto", color: "auto", theme: "auto", hideIP: true, only: map[string]bool{}}
@@ -154,11 +155,13 @@ func parseArgs(args []string) (*options, error) {
 					s = "net"
 				case "storage", "io":
 					s = "disk"
+				case "memory", "ram":
+					s = "mem"
 				case "region", "ipregion":
 					s = "ip"
 				}
 				if !contains(sections, s) {
-					return nil, fmt.Errorf("--only: unknown section %q (cpu,disk,net,ip)", s)
+					return nil, fmt.Errorf("--only: unknown section %q (cpu,mem,disk,net,ip)", s)
 				}
 				o.only[s] = true
 			}
@@ -266,6 +269,19 @@ func parseArgs(args []string) (*options, error) {
 				return nil, err
 			}
 			o.verbose = v
+		case "mem-max-pct":
+			v, err := need()
+			if err != nil {
+				return nil, err
+			}
+			n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), "%"))
+			if err != nil || n < 0 || n > 90 {
+				return nil, fmt.Errorf("--mem-max-pct: want 0..90 (got %q)", v)
+			}
+			o.memPct = n
+			if n == 0 {
+				o.memPct = -1
+			}
 		default:
 			return nil, fmt.Errorf("unknown flag --%s (see --help)", name)
 		}
@@ -321,19 +337,19 @@ func contains(xs []string, s string) bool {
 
 func (o *options) want(s string) bool { return len(o.only) == 0 || o.only[s] }
 
-const usage = `probed — VPS benchmark & dual-stack IP Region inspector in one static binary.
+const usage = `probed — server benchmark & dual-stack IP Region inspector in one static binary.
 
 usage: probed [profile] [flags]
 
 profiles:
-  --quick            default, ~30 s: system, CPU, disk, nearest mirrors, core IP & Region
+  --quick            default, ~35 s: system, CPU, memory, disk (io_uring), nearest mirrors, core IP & Region
   --ip, --region     ~8 s: full dual-stack IPv4/IPv6 IP Region (11 GeoIP DBs, 37 platforms/AI/CDN, DNSBL, DTIH, DPI)
-  --full             ~3-5 min: sustained CPU, disk beyond RAM, full mirror matrix, full dual-stack IP Region + DPI
+  --full             ~3-5 min: sustained CPU, 1 GiB memory & oversell, disk beyond RAM, full mirror matrix, full IP Region + DPI
   --long             full + monitoring (default 2h): CPU steal/ops samples and smokeping
   --duration D       length of the --long phase (10m, 2h, 1d); implies --long
 
 flags:
-  --only LIST        run only these sections: cpu,disk,net,ip (system info is always shown)
+  --only LIST        run only these sections: cpu,mem,disk,net,ip (system info is always shown)
   -4, --ipv4         check IPv4 only in the IP Region section
   -6, --ipv6         check IPv6 only in the IP Region section
   -p, --proxy URL    route IP Region probes through HTTP/HTTPS/SOCKS5 proxy (e.g. socks5://127.0.0.1:1080)
@@ -345,10 +361,11 @@ flags:
   --theme MODE       auto (default, detects light/dark terminal), dark, light (also PROBED_THEME)
   --render FILE      re-render a saved --json report in the terminal (combine with --md / --plain)
   --dir PATH         directory for the disk test file (default: current dir, never tmpfs)
+  --mem-max-pct N    RAM oversell touch test: fill at most N% of available RAM (default 25 quick, 75 full; 0 = skip)
   --dpi / --no-dpi   force / skip the DPI & censorship probes (default: auto, Russian IPs only)
   --show-ip          show the full public IP (default: masked to /24 IPv4, /48 IPv6)
   --hide-ip          mask the public IP to /24 (IPv4) and /48 (IPv6) (default)
-  -v, --verbose      full grade breakdown and per-core CPU frequencies (for >16 cores)
+  -v, --verbose      full grade breakdown, memory methodology notes, and per-core CPU frequencies
   --version          print version
 
 run without installing:

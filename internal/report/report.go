@@ -13,6 +13,7 @@ import (
 	"github.com/noyevy/probed-cli/internal/disk"
 	"github.com/noyevy/probed-cli/internal/ipcheck"
 	"github.com/noyevy/probed-cli/internal/long"
+	"github.com/noyevy/probed-cli/internal/membench"
 	"github.com/noyevy/probed-cli/internal/netbench"
 	"github.com/noyevy/probed-cli/internal/sysinfo"
 )
@@ -38,6 +39,7 @@ type Report struct {
 	Timings       map[string]float64 `json:"timings_sec"`
 	System        *sysinfo.Info      `json:"system,omitempty"`
 	CPU           *cpubench.Result   `json:"cpu,omitempty"`
+	Mem           *membench.Result   `json:"mem,omitempty"`
 	Disk          *disk.Result       `json:"disk,omitempty"`
 	Net           *netbench.Result   `json:"net,omitempty"`
 	IP            *ipcheck.Result    `json:"ip,omitempty"`
@@ -244,6 +246,81 @@ func GradeDisk(d *disk.Result) Badge {
 	return b
 }
 
+// Memory grade thresholds. One modern DDR4/DDR5 channel gives 12–30 GB/s on a single
+// thread with ~80–120 ns latency; an oversold or old host is far below / above that.
+var (
+	memBW  = [4]float64{12, 7, 4, 2}        // A B C D, GB/s (≥)
+	memLat = [4]float64{150, 200, 300, 450} // A B C D, ns (≤)
+)
+
+// GradeMem grades single-thread read bandwidth, RAM latency, multi-thread scaling
+// and signs of RAM oversell. A needs: read ≥12 GB/s on one thread, latency ≤150 ns,
+// the best thread count ≥1.3× one thread (4+ threads), no oversell signs
+// (some signs cap the grade at B, strong signs at C).
+func GradeMem(m *membench.Result) Badge {
+	b := Badge{Area: "Mem"}
+	if m == nil || m.Read == nil || m.Read.Single <= 0 {
+		b.Grade, b.Summary = "?", "not measured"
+		if m != nil && m.Error != "" {
+			b.Reasons = []string{m.Error}
+		}
+		return b
+	}
+	g := iopsGrade(m.Read.Single, memBW[0], memBW[1], memBW[2], memBW[3])
+	if g != "A" {
+		b.Reasons = append(b.Reasons, fmt.Sprintf("read %.1f GB/s on 1 thread (≥%.0f for A) → %s", m.Read.Single, memBW[0], g))
+	}
+	if ns := m.LatencyNS; ns > 0 {
+		lg := "F"
+		for i, lim := range memLat {
+			if ns <= lim {
+				lg = []string{"A", "B", "C", "D"}[i]
+				break
+			}
+		}
+		if lg != "A" {
+			g = Worst(g, lg)
+			b.Reasons = append(b.Reasons, fmt.Sprintf("RAM latency %.0f ns (≤%.0f for A) → %s", ns, memLat[0], lg))
+		}
+	}
+	if m.Threads >= 4 && m.Read.Scaling > 0 && m.Read.Scaling < 1.3 {
+		g = Worst(g, "B")
+		b.Reasons = append(b.Reasons, fmt.Sprintf("best of %d threads reads only %.2f× one thread — bandwidth capped or shared → B", m.Threads, m.Read.Scaling))
+	}
+	if o := m.Oversell; o != nil {
+		first := ""
+		for _, s := range o.Signals {
+			if s.Weight > 0 {
+				first = ": " + s.Text
+				break
+			}
+		}
+		switch o.Level {
+		case "strong":
+			g = Worst(g, "C")
+			b.Reasons = append(b.Reasons, "strong signs of RAM oversell"+first+" → C")
+		case "signs":
+			g = Worst(g, "B")
+			b.Reasons = append(b.Reasons, "some signs of RAM oversell"+first+" → B")
+		}
+	}
+	b.Grade = g
+	b.Summary = fmt.Sprintf("%.1f GB/s 1T", m.Read.Single)
+	switch {
+	case m.Read.Peak > 0 && m.Read.PeakThreads > 1:
+		b.Summary += fmt.Sprintf(" · %.1f GB/s %dT", m.Read.Peak, m.Read.PeakThreads)
+	case m.Read.Multi > 0:
+		b.Summary += fmt.Sprintf(" · %.1f GB/s %dT", m.Read.Multi, m.Threads)
+	}
+	if m.LatencyNS > 0 {
+		b.Summary += fmt.Sprintf(" · %.0f ns", m.LatencyNS)
+	}
+	if o := m.Oversell; o != nil && (o.Level == "signs" || o.Level == "strong") {
+		b.Summary += " · oversell: " + o.Label()
+	}
+	return b
+}
+
 func seqMB(d *disk.Result) float64 {
 	if d.SeqRead != nil {
 		return d.SeqRead.MBps
@@ -406,6 +483,9 @@ func (r *Report) Grade() {
 	r.Verdict = nil
 	if r.CPU != nil {
 		r.Verdict = append(r.Verdict, GradeCPUFor(r.CPU, r.System))
+	}
+	if r.Mem != nil {
+		r.Verdict = append(r.Verdict, GradeMem(r.Mem))
 	}
 	if r.Disk != nil {
 		r.Verdict = append(r.Verdict, GradeDisk(r.Disk))

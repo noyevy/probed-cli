@@ -47,7 +47,8 @@ PROBED_VERSION=v1.1.6 sh -c 'curl -sL probed.noyevy.com | sh'
 |---|---|---|---|
 | **system** | CPU model, cores/threads, clocks, RAM/swap, virtualization (KVM, LXC, OpenVZ, Xen, VMware, bare metal), kernel, OS, TCP CC + qdisc, IPv4/IPv6 | same | same |
 | **cpu** | deterministic pure-Go kernels (`sha256`, `AES-GCM`, prime sieve) on 1 and N threads, **`steal%`** from `/proc/stat`, per-core clocks, bare-metal SMT-aware scaling | — | + 75s sustained load (detects post-burst throttling) |
-| **disk** | 256 MiB file, `O_DIRECT` (fallback `O_DSYNC`), seq 1M, 4K rand QD1/QD16 (IOPS, p50/p95/p99) | — | file larger than RAM, burst → sustained write curve (cache cliff) |
+| **mem** | STREAM-style read/write/copy bandwidth (1..N pinned threads), L1/L2/L3/RAM latency, RAM oversell check (25% RAM touch, balloon/KSM) | — | 1 GiB buffer, loaded latency (0–100%), random 64B MLP 1/4/16, NUMA matrix, 75% RAM oversell check |
+| **disk** | 1 GiB file, `io_uring` QD16/QD8 (auto fallback to sync threads), `O_DIRECT` (fallback `O_DSYNC`), seq 1M, 4K rand QD1/QD16 (IOPS, p50/p95/p99) | — | file larger than RAM, burst → sustained write curve (cache cliff) |
 | **net** | TCP RTT/jitter/loss to 18 mirrors, download/upload (adaptive chunks for 100M–10G) and **bufferbloat** under load | — | all reachable mirrors in both directions, more streams |
 | **ip & region** | 8 GeoIP databases, key platforms/AI/CDN, 12 DNSBLs, Kinetio DTIH | **Full dual-stack IPv4 + IPv6**: 11 GeoIP DBs, 16 platforms, 12 AI APIs, 6 availability checks, 3 CDN PoPs, 24 DNSBLs, DTIH, Attention findings & `Coverage` | same + all services |
 | **dpi** | auto for RU IPs (or `--dpi`): SNI filtering, 16 KB TCP freeze, MTProto | auto for RU IPs (or `--dpi`) | same, more targets |
@@ -73,7 +74,7 @@ When checks time out en masse, `probed` refuses to report a fake `100/100`: it t
 --full | -f                   deep server benchmark + full IP Region
 --long | -l                   full + monitoring (default 2h)
 --duration 30m                duration for --long (implies --long)
---only cpu,disk,net,ip        run only selected sections
+--only cpu,mem,disk,net,ip    run only selected sections
 -4, --ipv4                    check IPv4 only in IP Region
 -6, --ipv6                    check IPv6 only in IP Region
 -p, --proxy URL               proxy for IP Region (http://, https://, socks5://)
@@ -84,6 +85,7 @@ When checks time out en masse, `probed` refuses to report a fake `100/100`: it t
 --theme auto|dark|light       color theme (or PROBED_THEME)
 --render FILE                 re-render a saved JSON report
 --dir PATH                    directory for the disk test (non-tmpfs)
+--mem-max-pct N               RAM oversell touch cap in % of free RAM (default 25/75; 0 = skip)
 --dpi / --no-dpi              force enable / disable DPI checks
 --show-ip / --hide-ip         show full IP or mask to /24 and /48 (default)
 -v, --verbose                 detailed grade breakdown and per-core clocks

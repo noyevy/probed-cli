@@ -9,6 +9,7 @@ import (
 	"github.com/noyevy/probed-cli/internal/disk"
 	"github.com/noyevy/probed-cli/internal/ipcheck"
 	"github.com/noyevy/probed-cli/internal/long"
+	"github.com/noyevy/probed-cli/internal/membench"
 	"github.com/noyevy/probed-cli/internal/netbench"
 	"github.com/noyevy/probed-cli/internal/sysinfo"
 	"github.com/noyevy/probed-cli/internal/ui"
@@ -237,7 +238,7 @@ func TestWorstNilGuardsDNSBLAndDualStack(t *testing.T) {
 	if Worst("A", "?") != "A" || Worst("?", "B") != "B" {
 		t.Fatalf("Worst mishandled unknown grade")
 	}
-	for _, b := range []Badge{GradeCPU(nil), GradeDisk(nil), GradeNet(nil), GradeIP(nil), GradeLong(nil)} {
+	for _, b := range []Badge{GradeCPU(nil), GradeMem(nil), GradeDisk(nil), GradeNet(nil), GradeIP(nil), GradeLong(nil)} {
 		if b.Grade != "?" {
 			t.Fatalf("expected ? for nil input, got %+v", b)
 		}
@@ -278,5 +279,51 @@ func TestWorstNilGuardsDNSBLAndDualStack(t *testing.T) {
 	}
 	if got := ui.Strip(fmtCDNCell("na", "", "", "", "DE")); got != "—" {
 		t.Fatalf("fmtCDNCell(na) = %q, want —", got)
+	}
+}
+
+func TestGradeMemAndVerboseWall(t *testing.T) {
+	defer ui.Setup(ui.Resolved{})
+	ui.Setup(ui.Resolved{Fancy: true, Profile: termenv.Ascii})
+
+	m := &membench.Result{
+		BufferBytes: 1 << 30,
+		Threads:     16,
+		Pinned:      true,
+		Read:        &membench.BW{Kernel: "read", Single: 26.1, Multi: 38.5, Peak: 41.8, PeakThreads: 16, Scaling: 1.60},
+		Write:       &membench.BW{Kernel: "write", Single: 18.4, Multi: 16.8, Peak: 20.0, PeakThreads: 2},
+		Copy:        &membench.BW{Kernel: "copy", Single: 39.3, Multi: 34.9, Peak: 42.3, PeakThreads: 2},
+		LatencyNS:   96,
+		Levels:      []membench.Lat{{Label: "L1", Bytes: 16 << 10, NS: 1.1}, {Label: "RAM", Bytes: 256 << 20, NS: 96.3}},
+		NUMA:        &membench.NUMA{Nodes: 1},
+		Theory:      &membench.Theory{GBps: 51.2, Channels: 2, Type: "DDR4", MTs: 3200, Width: 64, DIMMs: 4, EffPct: 82},
+		Oversell: &membench.Oversell{
+			Level:   "none",
+			SlowPct: 0,
+			Touch:   &membench.Touch{Bytes: 1 << 30, PctOfAvail: 25, Avail: 4 << 30, Limit: "MemAvailable", Seconds: 1.2, FirstGBps: 6.2, ReGBps: 29.0},
+			Signals: []membench.Signal{{Weight: 0, Text: "1 slow block(s) on re-read"}},
+		},
+	}
+	if b := GradeMem(m); b.Grade != "A" || len(b.Reasons) != 0 {
+		t.Fatalf("expected clean Mem A, got %+v", b)
+	}
+	if b := GradeMem(&membench.Result{Threads: 4, Read: &membench.BW{Single: 5.5, Scaling: 1.1}, LatencyNS: 240, Oversell: &membench.Oversell{Level: "strong", Signals: []membench.Signal{{Weight: 5, Text: "balloon inflated"}}}}); b.Grade != "C" || !hasReason(b, "strong signs of RAM oversell") {
+		t.Fatalf("expected Mem C with oversell reason, got %+v", b)
+	}
+
+	r := &Report{Mem: m}
+	r.Grade()
+	compact := r.PrettyVerbose(96, false, "mem")
+	verbose := r.PrettyVerbose(96, true, "mem")
+	if strings.Contains(compact, "best window") || strings.Contains(compact, "touched ") || strings.Contains(compact, "1 slow block") {
+		t.Fatalf("default memBox should hide verbose methodology wall:\n%s", compact)
+	}
+	if !strings.Contains(compact, "latency L1") {
+		t.Fatalf("default memBox should keep concise latency summary:\n%s", compact)
+	}
+	for _, want := range []string{"best window", "touched ", "theoretical 51.2 GB/s", "1 slow block"} {
+		if !strings.Contains(verbose, want) {
+			t.Fatalf("verbose memBox missing %q:\n%s", want, verbose)
+		}
 	}
 }

@@ -47,7 +47,8 @@ PROBED_VERSION=v1.1.6 sh -c 'curl -sL probed.noyevy.com | sh'
 |---|---|---|---|
 | **system** | CPU, ядра/потоки, частоты, RAM/swap, виртуализация (KVM, LXC, OpenVZ, Xen, VMware, bare metal), ядро, ОС, TCP CC + qdisc, IPv4/IPv6 | то же | то же |
 | **cpu** | детерминированные ядра на чистом Go (`sha256`, `AES-GCM`, решето простых) в 1 и N потоков, **`steal%`** из `/proc/stat`, частоты по ядрам, учёт SMT на bare metal | — | + 75 с sustained-нагрузки (проверка троттлинга после бёрста) |
-| **disk** | 256 MiB, `O_DIRECT` (откат на `O_DSYNC`), seq 1M, 4K rand QD1/QD16 (IOPS, p50/p95/p99) | — | файл больше RAM, кривая записи burst → sustained (cache cliff) |
+| **mem** | пропускная способность read/write/copy (1..N привязанных потоков), задержки L1/L2/L3/RAM, проверка оверселла RAM (25% RAM, balloon/KSM) | — | буфер 1 GiB, задержка под нагрузкой (0–100%), random 64B MLP 1/4/16, матрица NUMA, тест оверселла до 75% RAM |
+| **disk** | 1 GiB файл, `io_uring` QD16/QD8 (авто-откат на sync-потоки), `O_DIRECT` (откат на `O_DSYNC`), seq 1M, 4K rand QD1/QD16 (IOPS, p50/p95/p99) | — | файл больше RAM, кривая записи burst → sustained (cache cliff) |
 | **net** | TCP RTT/jitter/loss до 18 зеркал, download/upload (адаптивные чанки для 100M–10G) и **bufferbloat** под нагрузкой | — | все доступные зеркала в обе стороны, больше потоков |
 | **ip & region** | 8 баз GeoIP, ключевые платформы/AI/CDN, 12 DNSBL, Kinetio DTIH | **Полный dual-stack IPv4 + IPv6**: 11 баз GeoIP, 16 платформ, 12 AI API, 6 проверок доступности, 3 CDN PoP, 24 DNSBL, DTIH, Attention и покрытие `Coverage` | то же + все сервисы |
 | **dpi** | авто для RU IP (или `--dpi`): SNI-фильтрация, заморозка TCP на 16 КБ, MTProto | авто для RU IP (или `--dpi`) | то же, больше целей |
@@ -73,7 +74,7 @@ PROBED_VERSION=v1.1.6 sh -c 'curl -sL probed.noyevy.com | sh'
 --full | -f                   глубокий тест сервера + полный IP Region
 --long | -l                   full + мониторинг (по умолчанию 2h)
 --duration 30m                длительность --long (implies --long)
---only cpu,disk,net,ip        выбрать конкретные секции
+--only cpu,mem,disk,net,ip    выбрать конкретные секции
 -4, --ipv4                    проверять только IPv4 в секции IP Region
 -6, --ipv6                    проверять только IPv6 в секции IP Region
 -p, --proxy URL               прокси для IP Region (http://, https://, socks5://)
@@ -84,6 +85,7 @@ PROBED_VERSION=v1.1.6 sh -c 'curl -sL probed.noyevy.com | sh'
 --theme auto|dark|light       тема оформления (или PROBED_THEME)
 --render FILE                 перерендерить сохранённый JSON-отчёт
 --dir PATH                    папка для дискового теста (не tmpfs)
+--mem-max-pct N               тест оверселла RAM: максимум N% свободной памяти (25/75; 0 = выкл)
 --dpi / --no-dpi              принудительно включить / выключить DPI-проверку
 --show-ip / --hide-ip         показать полный IP или маскировать до /24 и /48 (по умолчанию)
 -v, --verbose                 подробная расшифровка оценок и частот по ядрам

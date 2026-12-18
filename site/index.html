@@ -835,9 +835,9 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
         <div class="pillar">
           <div>
             <h3>Как ведут себя железо и сеть</h3>
-            <span class="pillar-k">CPU · Disk · Network</span>
+            <span class="pillar-k">CPU · RAM · Disk · Network</span>
           </div>
-          <p>Снимает <strong>steal%</strong> из <code>/proc/stat</code> прямо под нагрузкой и гонит 75 с sustained-стресса, чтобы поймать троттлинг и оверселл. Диск тестируется через <strong>O_DIRECT</strong> с файлом больше RAM и перцентилями p50/p95/p99, а сеть — по 18 зеркалам с замером <strong>bufferbloat</strong> под нагрузкой.</p>
+          <p>Снимает <strong>steal%</strong> из <code>/proc/stat</code>, измеряет пропускную способность, задержки и оверселл <strong>RAM</strong>, тестирует диск через <strong>io_uring + O_DIRECT</strong> с перцентилями p50/p95/p99, а сеть — по 18 зеркалам с замером <strong>bufferbloat</strong> под нагрузкой.</p>
         </div>
         <div class="pillar">
           <div>
@@ -882,7 +882,7 @@ footer .fl{display:flex;gap:20px;flex-wrap:wrap}
       </div>
       <p class="flags-note">
         <b>Алиас:</b> region.probed.noyevy.com (= ip) &nbsp;·&nbsp;
-        <b>Флаги:</b> --quick --ip --full --long --duration 30m --only cpu,disk,net,ip -4 -6 --proxy URL --dpi --no-dpi --show-ip --render FILE --plain --theme dark|light -v
+        <b>Флаги:</b> --quick --ip --full --long --duration 30m --only cpu,mem,disk,net,ip --mem-max-pct N -4 -6 --proxy URL --dpi --no-dpi --show-ip --render FILE --plain --theme dark|light -v
       </p>
     </section>
   </main>

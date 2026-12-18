@@ -107,9 +107,19 @@ func TestFlagEdgeCases(t *testing.T) {
 		{"--duration", "1d_junk_d"},
 		{"--duration", "200000d"},
 		{"--duration", "9999999999999"},
+		{"--mem-max-pct", "95"},
+		{"--mem-max-pct", "-5"},
 	} {
 		if _, err := parseArgs(bad); err == nil {
 			t.Errorf("%v: expected error", bad)
 		}
+	}
+	om, err := parseArgs([]string{"--only", "ram,disk", "--mem-max-pct", "0"})
+	if err != nil || !om.only["mem"] || !om.only["disk"] || om.memPct != -1 {
+		t.Fatalf("mem flags failed: %+v %v", om, err)
+	}
+	om2, err := parseArgs([]string{"--mem-max-pct", "50%"})
+	if err != nil || om2.memPct != 50 {
+		t.Fatalf("mem-max-pct=50%% failed: %+v %v", om2, err)
 	}
 }

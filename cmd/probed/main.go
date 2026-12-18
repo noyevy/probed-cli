@@ -18,6 +18,7 @@ import (
 	"github.com/noyevy/probed-cli/internal/disk"
 	"github.com/noyevy/probed-cli/internal/ipcheck"
 	"github.com/noyevy/probed-cli/internal/long"
+	"github.com/noyevy/probed-cli/internal/membench"
 	"github.com/noyevy/probed-cli/internal/netbench"
 	"github.com/noyevy/probed-cli/internal/report"
 	"github.com/noyevy/probed-cli/internal/stats"
@@ -192,9 +193,28 @@ func run(o *options) int {
 		r.Grade()
 		show("cpu")
 	}
+	if o.want("mem") {
+		timed("mem", func() {
+			free := r.System.RAMAvailable
+			if free == 0 {
+				free = r.System.RAMBytes / 2
+			}
+			r.Mem = membench.Run(ctx, membench.Options{
+				Full:      full,
+				Long:      o.profile == "long",
+				FreeBytes: free,
+				RAMTotal:  r.System.RAMBytes,
+				Virt:      r.System.Virt,
+				MaxPct:    o.memPct,
+				Progress:  func(s string) { live.Phase("mem", s) },
+			})
+		})
+		r.Grade()
+		show("mem")
+	}
 	if o.want("disk") {
 		timed("disk", func() {
-			do := disk.Options{Dir: o.dir, TargetBytes: 256 << 20, WriteCap: 6 * time.Second, PhaseDur: 1500 * time.Millisecond,
+			do := disk.Options{Dir: o.dir, TargetBytes: 1 << 30, WriteCap: 10 * time.Second, PhaseDur: 1500 * time.Millisecond,
 				Progress: func(s string) { progress(live, "disk", s) }}
 			if full {
 				do.AdaptiveRAM = r.System.RAMBytes
@@ -326,7 +346,7 @@ func renderAll(r *report.Report, width int, verbose bool) string {
 	if ui.Fancy {
 		b.WriteString(report.Header(r.Version, r.Profile, "", width))
 		b.WriteString(r.HostCard(hostGeo(r), width))
-		b.WriteString(r.PrettyVerbose(width, verbose, "cpu", "disk", "net", "ip", "dpi", "long"))
+		b.WriteString(r.PrettyVerbose(width, verbose, "cpu", "mem", "disk", "net", "ip", "dpi", "long"))
 		return b.String()
 	}
 	fmt.Fprintf(&b, "%s %s · profile %s%s\n", ui.Bold(app.Name), r.Version, r.Profile, ui.Dim("  · "+app.Repo))
@@ -363,7 +383,7 @@ func progress(l *ui.Live, section, s string) {
 	l.Phase(section, s)
 }
 
-var tablePrefix = map[string][]string{"system": {"System"}, "cpu": {"CPU"}, "disk": {"Disk"}, "net": {"Network"}, "ip": {"IP"}, "dpi": {"DPI"}, "long": {"Long"}}
+var tablePrefix = map[string][]string{"system": {"System"}, "cpu": {"CPU"}, "mem": {"Memory"}, "disk": {"Disk"}, "net": {"Network"}, "ip": {"IP"}, "dpi": {"DPI"}, "long": {"Long"}}
 
 func sectionTables(r *report.Report, keys ...string) []report.Table {
 	var prefixes []string
