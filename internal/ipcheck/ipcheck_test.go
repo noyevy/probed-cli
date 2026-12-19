@@ -389,16 +389,35 @@ func TestClassifyGeminiRegionAndUnsupported(t *testing.T) {
 	if Alpha3ToAlpha2("POL") != "PL" || Alpha3ToAlpha2("RUS") != "RU" || Alpha3ToAlpha2("SWE") != "SE" {
 		t.Fatal("Alpha3ToAlpha2 mismatch")
 	}
-	okSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"POL",null]`})
-	if okSV.Status != "ok" || okSV.Region != "PL" {
-		t.Fatalf("expected PL ok, got %+v", okSV)
+	okSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `\"45617354\":true ["x","",2,1,200,"POL",null]`})
+	if okSV.Status != "ok" || okSV.Detail != "available" || okSV.Region != "" {
+		t.Fatalf("expected ok/available with empty Region, got %+v", okSV)
+	}
+	reachSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"POL",null]`})
+	if reachSV.Status != "ok" || reachSV.Detail != "reachable" || reachSV.Region != "" {
+		t.Fatalf("expected ok/reachable when only country code present, got %+v", reachSV)
 	}
 	ruSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"RUS",null]`})
-	if ruSV.Status != "unsupported" || ruSV.Region != "RU" {
-		t.Fatalf("expected RU unsupported, got %+v", ruSV)
+	if ruSV.Status != "unsupported" || ruSV.Region != "" || !strings.Contains(ruSV.Detail, "RU") {
+		t.Fatalf("expected RU unsupported with detail, got %+v", ruSV)
 	}
 	hkSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"HKG",null]`})
-	if hkSV.Status != "unsupported" || hkSV.Region != "HK" {
-		t.Fatalf("expected HK unsupported, got %+v", hkSV)
+	if hkSV.Status != "unsupported" || hkSV.Region != "" || !strings.Contains(hkSV.Detail, "HK") {
+		t.Fatalf("expected HK unsupported with detail, got %+v", hkSV)
+	}
+	// HTTP 503 with a valid country code in body must be reported as error, not ok.
+	err503 := classifyGemini(&resp{Status: 503, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"POL",null]`})
+	if err503.Status != "error" || err503.Detail != "HTTP 503" {
+		t.Fatalf("expected HTTP 503 error, got %+v", err503)
+	}
+	// Explicit unavailability marker must beat a supported country code in HTML.
+	explicitNo := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `45631641,null,false ["x","",2,1,200,"POL",null]`})
+	if explicitNo.Status != "unsupported" {
+		t.Fatalf("expected unsupported on explicit marker, got %+v", explicitNo)
+	}
+	// HTTP 403/451 must be blocked even if body mentions a country code.
+	blk403 := classifyGemini(&resp{Status: 403, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"POL",null]`})
+	if blk403.Status != "blocked" || blk403.Detail != "HTTP 403" {
+		t.Fatalf("expected HTTP 403 blocked, got %+v", blk403)
 	}
 }

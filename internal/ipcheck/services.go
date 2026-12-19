@@ -471,26 +471,26 @@ var geminiUnsupported = map[string]bool{
 
 func classifyGemini(r *resp) Service {
 	sv := Service{Name: "Gemini", Status: "ok", Ms: round1(r.Ms)}
+	cc := ""
 	if m := reGeminiCC.FindStringSubmatch(r.Body); len(m) >= 2 {
-		if cc := Alpha3ToAlpha2(m[1]); cc != "" {
-			sv.Region = cc
-		}
+		cc = Alpha3ToAlpha2(m[1])
 	}
 	switch {
 	case r.Status == 403 || r.Status == 451:
 		sv.Status, sv.Detail = "blocked", fmt.Sprintf("HTTP %d", r.Status)
-	case strings.Contains(r.URL, "/faq") || strings.Contains(r.URL, "unsupported"):
-		sv.Status, sv.Detail = "unsupported", "redirected to "+r.URL
-	case sv.Region != "" && geminiUnsupported[sv.Region]:
-		sv.Status, sv.Detail = "unsupported", fmt.Sprintf("unsupported country (%s)", sv.Region)
-	case sv.Region != "":
-		sv.Detail = "available"
-	case strings.Contains(r.Body, "45631641,null,true") || strings.Contains(r.Body, "45617354,null,true"):
-		sv.Detail = "available"
-	case strings.Contains(r.Body, "45631641,null,false"):
-		sv.Status, sv.Detail = "unsupported", "not available in region"
+	case r.Status == 429 || r.Status >= 500:
+		sv.Status, sv.Detail = "error", fmt.Sprintf("HTTP %d", r.Status)
 	case r.Status >= 400:
 		sv.Status, sv.Detail = "blocked", fmt.Sprintf("HTTP %d", r.Status)
+	case strings.Contains(r.URL, "/faq") || strings.Contains(r.URL, "unsupported"):
+		sv.Status, sv.Detail = "unsupported", "redirected to "+r.URL
+	case strings.Contains(r.Body, "45631641,null,false"):
+		sv.Status, sv.Detail = "unsupported", "not available in region"
+	case cc != "" && geminiUnsupported[cc]:
+		sv.Status, sv.Detail = "unsupported", fmt.Sprintf("unsupported country (%s)", cc)
+	case strings.Contains(r.Body, "45631641,null,true") || strings.Contains(r.Body, "45617354,null,true") ||
+		strings.Contains(r.Body, `\"45617354\":true`) || strings.Contains(r.Body, `"45617354":true`):
+		sv.Detail = "available"
 	default:
 		sv.Detail = "reachable"
 	}

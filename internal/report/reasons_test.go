@@ -280,6 +280,18 @@ func TestWorstNilGuardsDNSBLAndDualStack(t *testing.T) {
 	if got := ui.Strip(fmtCDNCell("na", "", "", "", "DE")); got != "—" {
 		t.Fatalf("fmtCDNCell(na) = %q, want —", got)
 	}
+	// Dual-stack: v4 timeout + v6 unsupported must still surface v6 restriction in Highlights.
+	rV6Block := &Report{IP: &ipcheck.Result{
+		IPv4: "1.2.3.4", IPv6: "2001:db8::1", DualStack: true, Country: "PL",
+		Services: []ipcheck.Service{
+			{Name: "Gemini", Status: "error", Detail: "timeout", StatusV6: "unsupported", DetailV6: "unsupported country (RU)"},
+			{Name: "ChatGPT", Status: "ok", Region: "PL", StatusV6: "ok", RegionV6: "PL"},
+		},
+	}}
+	prosV6, consV6 := rV6Block.Highlights(6)
+	if !strings.Contains(strings.Join(consV6, " | "), "Gemini [v6] (unsupported)") {
+		t.Fatalf("expected Gemini [v6] restriction in cons, got pros=%v cons=%v", prosV6, consV6)
+	}
 }
 
 func TestGradeMemAndVerboseWall(t *testing.T) {

@@ -308,14 +308,16 @@ func (r *Report) Highlights(n int) (pros, cons []string) {
 		}
 		var blocked, ok []string
 		for _, s := range ip.Services {
+			v4Restricted := false
 			switch s.Status {
 			case "ok":
 				ok = append(ok, s.Name)
 			case "error", "", "na":
 			default:
+				v4Restricted = true
 				blocked = append(blocked, s.Name+" ("+s.Status+")")
 			}
-			if ip.DualStack && s.Status == "ok" && (s.StatusV6 == "blocked" || s.StatusV6 == "unsupported" || s.StatusV6 == "captcha") {
+			if ip.DualStack && !v4Restricted && (s.StatusV6 == "blocked" || s.StatusV6 == "unsupported" || s.StatusV6 == "captcha") {
 				blocked = append(blocked, s.Name+" [v6] ("+s.StatusV6+")")
 			}
 		}
