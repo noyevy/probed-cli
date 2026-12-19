@@ -460,21 +460,50 @@ func svcPlayStation(ctx context.Context) Service {
 
 // --- AI Services & APIs ---
 
-func svcGemini(ctx context.Context) Service {
-	r, err := fetch(ctx, "https://gemini.google.com/app", reqOpt{browser: true, limit: 512 << 10})
-	if err != nil {
-		return errSvc("Gemini", err)
-	}
+var reGeminiCC = regexp.MustCompile(`,2,1,200,"([A-Z]{3})"`)
+
+// geminiUnsupported lists countries/territories where Google Gemini blocks access
+// (even though gemini.google.com still returns HTTP 200 HTML).
+var geminiUnsupported = map[string]bool{
+	"RU": true, "BY": true, "CN": true, "HK": true, "MO": true,
+	"IR": true, "KP": true, "SY": true, "CU": true, "AF": true,
+}
+
+func classifyGemini(r *resp) Service {
 	sv := Service{Name: "Gemini", Status: "ok", Ms: round1(r.Ms)}
+	if m := reGeminiCC.FindStringSubmatch(r.Body); len(m) >= 2 {
+		if cc := Alpha3ToAlpha2(m[1]); cc != "" {
+			sv.Region = cc
+		}
+	}
 	switch {
+	case r.Status == 403 || r.Status == 451:
+		sv.Status, sv.Detail = "blocked", fmt.Sprintf("HTTP %d", r.Status)
 	case strings.Contains(r.URL, "/faq") || strings.Contains(r.URL, "unsupported"):
 		sv.Status, sv.Detail = "unsupported", "redirected to "+r.URL
+	case sv.Region != "" && geminiUnsupported[sv.Region]:
+		sv.Status, sv.Detail = "unsupported", fmt.Sprintf("unsupported country (%s)", sv.Region)
+	case sv.Region != "":
+		sv.Detail = "available"
+	case strings.Contains(r.Body, "45631641,null,true") || strings.Contains(r.Body, "45617354,null,true"):
+		sv.Detail = "available"
+	case strings.Contains(r.Body, "45631641,null,false"):
+		sv.Status, sv.Detail = "unsupported", "not available in region"
 	case r.Status >= 400:
 		sv.Status, sv.Detail = "blocked", fmt.Sprintf("HTTP %d", r.Status)
 	default:
 		sv.Detail = "reachable"
 	}
 	return sv
+}
+
+func svcGemini(ctx context.Context) Service {
+	// gemini.google.com returns ~900 KiB HTML with the alpha-3 geo code near byte ~860 KiB.
+	r, err := fetch(ctx, "https://gemini.google.com", reqOpt{browser: true, limit: 2 << 20})
+	if err != nil {
+		return errSvc("Gemini", err)
+	}
+	return classifyGemini(r)
 }
 
 func apiMarker(ctx context.Context, name, url, marker string) Service {

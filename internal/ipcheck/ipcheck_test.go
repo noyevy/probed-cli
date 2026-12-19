@@ -384,3 +384,21 @@ func TestDualStackPenaltiesCoverageAndDNSBL(t *testing.T) {
 		t.Fatalf("expected 0/10 insufficient for failed DNSBL, got %d/%d %s", ans, tot, conf)
 	}
 }
+
+func TestClassifyGeminiRegionAndUnsupported(t *testing.T) {
+	if Alpha3ToAlpha2("POL") != "PL" || Alpha3ToAlpha2("RUS") != "RU" || Alpha3ToAlpha2("SWE") != "SE" {
+		t.Fatal("Alpha3ToAlpha2 mismatch")
+	}
+	okSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"POL",null]`})
+	if okSV.Status != "ok" || okSV.Region != "PL" {
+		t.Fatalf("expected PL ok, got %+v", okSV)
+	}
+	ruSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"RUS",null]`})
+	if ruSV.Status != "unsupported" || ruSV.Region != "RU" {
+		t.Fatalf("expected RU unsupported, got %+v", ruSV)
+	}
+	hkSV := classifyGemini(&resp{Status: 200, URL: "https://gemini.google.com", Body: `["x","",2,1,200,"HKG",null]`})
+	if hkSV.Status != "unsupported" || hkSV.Region != "HK" {
+		t.Fatalf("expected HK unsupported, got %+v", hkSV)
+	}
+}
